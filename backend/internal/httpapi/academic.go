@@ -31,7 +31,7 @@ func academicError(c *gin.Context, err error) {
 	case errors.Is(err, academic.ErrForbidden):
 		failure(c, 403, "forbidden", "permission denied")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 func academicQuery(c *gin.Context) (academic.Query, error) {

@@ -71,7 +71,7 @@ func peopleError(c *gin.Context, err error) {
 	case errors.Is(err, people.ErrForbidden):
 		failure(c, 403, "forbidden", "permission denied")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 func actorFrom(c *gin.Context) people.Actor {

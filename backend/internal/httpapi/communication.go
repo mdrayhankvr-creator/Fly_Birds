@@ -91,7 +91,7 @@ func commError(c *gin.Context, err error) {
 	case errors.Is(err, notices.ErrForbidden), errors.Is(err, diary.ErrForbidden):
 		failure(c, 403, "forbidden", "not assigned to this class and subject")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 

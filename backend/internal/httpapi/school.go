@@ -48,7 +48,7 @@ func schoolError(c *gin.Context, err error) {
 	case errors.Is(err, school.ErrModuleDisabled):
 		failure(c, 403, "module_disabled", "module is disabled")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 func decodeSchoolJSON(c *gin.Context, limit int64, destination any) bool {

@@ -46,7 +46,7 @@ func classTeacherError(c *gin.Context, err error) {
 	case errors.Is(err, classteacher.ErrNotFound):
 		failure(c, 404, "not_found", "not found")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 
@@ -391,7 +391,7 @@ func verifyAdmit(h *admitHandler, schoolService *school.Service) gin.HandlerFunc
 			return
 		}
 		if err != nil {
-			failure(c, 500, "internal_error", "internal server error")
+			serverError(c, err)
 			return
 		}
 		success(c, 200, v)
