@@ -155,17 +155,38 @@ export async function confirmRecoveryEmailByLink(token: string): Promise<{ displ
 
 let refreshInFlight: Promise<AuthSession> | null = null
 
+// The server rotates the refresh cookie and the CSRF token before it answers,
+// so a refresh must be asked for once and must be allowed to finish. A second
+// caller joins the request already in flight instead of starting another, and
+// the request is never given an AbortSignal: cancelling it would leave the
+// browser holding a pair the server has already replaced.
+async function requestRefresh(csrf: string): Promise<AuthSession> {
+  const response = await authRequest('/auth/refresh', {
+    method: 'POST',
+    headers: { 'X-CSRF-Token': csrf },
+    // Ask the browser to finish this one even if the page is going away.
+    keepalive: true,
+  })
+  const body = await response.json()
+  return body.data as AuthSession
+}
+
 export function refreshSession(): Promise<AuthSession> {
   if (refreshInFlight) return refreshInFlight
   const csrf = csrfToken()
   if (!csrf) return Promise.reject(new ApiError(401, 'invalid_session'))
-  refreshInFlight = authRequest('/auth/refresh', {
-    method: 'POST',
-    headers: { 'X-CSRF-Token': csrf },
-  }).then(async (response) => {
-    const body = await response.json()
-    return body.data as AuthSession
-  }).finally(() => { refreshInFlight = null })
+  refreshInFlight = requestRefresh(csrf)
+    .catch((error: unknown) => {
+      // A request that failed without an answer — a navigation that cancelled
+      // it, a dropped connection — may still have rotated the pair at the
+      // server. Asking once more with the pair we hold is what the server's
+      // grace window is for; a real refusal (an ApiError) is final.
+      if (error instanceof ApiError) throw error
+      const retry = csrfToken()
+      if (!retry) throw new ApiError(401, 'invalid_session')
+      return requestRefresh(retry)
+    })
+    .finally(() => { refreshInFlight = null })
   return refreshInFlight
 }
 
