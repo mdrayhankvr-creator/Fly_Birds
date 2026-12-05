@@ -33,6 +33,12 @@ type User struct {
 	LoginID string `json:"login_id,omitempty"`
 	// LoginPhone is the number this account signs in with, +8801XXXXXXXXX.
 	LoginPhone string `json:"login_phone,omitempty"`
+	// RecoveryEmail is the address the account gave for recovering a
+	// forgotten password, and RecoveryEmailVerified says whether it has
+	// proved it reads it. An unverified address never receives a reset link,
+	// so an administrator seeing one here knows why a link never arrived.
+	RecoveryEmail         string `json:"recovery_email,omitempty"`
+	RecoveryEmailVerified bool   `json:"recovery_email_verified"`
 }
 type CreateInput struct {
 	Email       string `json:"email"`

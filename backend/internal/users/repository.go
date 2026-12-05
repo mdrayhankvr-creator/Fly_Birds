@@ -11,6 +11,17 @@ import (
 	"gorm.io/gorm"
 )
 
+// userColumns is what an administrator is shown about an account. It carries
+// no credentials: no password hash, no reset token and no session. The
+// recovery address is here because an administrator has to be able to see
+// whether an account can recover itself — an unverified address is the usual
+// reason a reset link never arrives — and to clear a wrong one.
+const userColumns = "id,email,display_name,role,is_active," +
+	"COALESCE(login_id,'') AS login_id," +
+	"COALESCE(login_phone,'') AS login_phone," +
+	"COALESCE(recovery_email,'') AS recovery_email," +
+	"(recovery_email IS NOT NULL AND recovery_email_verified_at IS NOT NULL) AS recovery_email_verified"
+
 type GormRepository struct{ db *gorm.DB }
 
 func NewRepository(db *gorm.DB) *GormRepository { return &GormRepository{db: db} }
@@ -55,7 +66,7 @@ func CreateInTx(tx *gorm.DB, actor string, user User, hash string) (User, time.T
 		"must_change_password": true, "temporary_password_expires_at": expires}).Error; err != nil {
 		return User{}, time.Time{}, mapError(err)
 	}
-	if err := tx.Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("email=?", user.Email).Take(&user).Error; err != nil {
+	if err := tx.Table("users").Select(userColumns).Where("email=?", user.Email).Take(&user).Error; err != nil {
 		return User{}, time.Time{}, err
 	}
 	if err := audit.Record(tx, &actor, "user.created", "user", user.ID, map[string]any{"role": user.Role}); err != nil {
@@ -79,12 +90,12 @@ func (r *GormRepository) List(ctx context.Context, q Query) (Page, error) {
 	if err := base.Count(&page.Total).Error; err != nil {
 		return Page{}, err
 	}
-	err := base.Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Order("email ASC,id ASC").Limit(q.PageSize).Offset((q.Page - 1) * q.PageSize).Scan(&page.Items).Error
+	err := base.Select(userColumns).Order("email ASC,id ASC").Limit(q.PageSize).Offset((q.Page - 1) * q.PageSize).Scan(&page.Items).Error
 	return page, err
 }
 func (r *GormRepository) Get(ctx context.Context, id string) (User, error) {
 	var user User
-	err := r.db.WithContext(ctx).Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("id=?", id).Take(&user).Error
+	err := r.db.WithContext(ctx).Table("users").Select(userColumns).Where("id=?", id).Take(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return User{}, ErrNotFound
 	}
@@ -97,7 +108,7 @@ func (r *GormRepository) Update(ctx context.Context, actor, id string, input Upd
 			return err
 		}
 		var before User
-		if err := tx.Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("id=?", id).Take(&before).Error; err != nil {
+		if err := tx.Table("users").Select(userColumns).Where("id=?", id).Take(&before).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -132,7 +143,7 @@ func (r *GormRepository) ResetPassword(ctx context.Context, actor, id, hash stri
 		if err := require(tx, actor, "users:update"); err != nil {
 			return err
 		}
-		if err := tx.Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("id=?", id).Take(&user).Error; err != nil {
+		if err := tx.Table("users").Select(userColumns).Where("id=?", id).Take(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -163,7 +174,7 @@ func (r *GormRepository) SetLoginPhone(ctx context.Context, actor, id, phone str
 			return err
 		}
 		var before User
-		if err := tx.Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("id=?", id).Take(&before).Error; err != nil {
+		if err := tx.Table("users").Select(userColumns).Where("id=?", id).Take(&before).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -184,7 +195,7 @@ func (r *GormRepository) SetLoginPhone(ctx context.Context, actor, id, phone str
 		if err := audit.Record(tx, &actor, "user.login_phone_changed", "user", id, map[string]any{"had_phone": before.LoginPhone != "", "has_phone": phone != ""}); err != nil {
 			return err
 		}
-		return tx.Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("id=?", id).Take(&user).Error
+		return tx.Table("users").Select(userColumns).Where("id=?", id).Take(&user).Error
 	})
 	return user, mapError(err)
 }
@@ -198,7 +209,7 @@ func (r *GormRepository) SetStatus(ctx context.Context, actor, id string, active
 		if err := require(tx, actor, "users:update"); err != nil {
 			return err
 		}
-		if err := tx.Table("users").Select("id,email,display_name,role,is_active,COALESCE(login_id,'') AS login_id,COALESCE(login_phone,'') AS login_phone").Where("id=?", id).Take(&user).Error; err != nil {
+		if err := tx.Table("users").Select(userColumns).Where("id=?", id).Take(&user).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
