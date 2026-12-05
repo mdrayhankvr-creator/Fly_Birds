@@ -69,6 +69,11 @@ honest person who navigates at the wrong moment keeps their session.
   another device and another account alone, and the 5xx log line (id, route,
   cause, nothing from the path; a successful answer logs nothing; a
   client-supplied id accepted only when short and plain).
+- Three existing tests asserted the old behaviour — that the pair just
+  rotated away from is refused at once — and now assert the new one:
+  `TestPostgresAuthenticationLifecycle`, `TestPostgresAuthHTTPLifecycle` and
+  `TestPostgresPasswordChangeAndRefreshReuse`. Each still requires the second
+  presentation to end the session.
 - Frontend: `tsc --noEmit`, `npm run build`, `npm run test:unit` 24/24,
   `npm run check:i18n`, `npm audit --omit=dev` 0 vulnerabilities.
 - Browser, on m15b1 rebuilt with this branch: new `refresh-race.mjs`
