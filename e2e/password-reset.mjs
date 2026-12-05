@@ -14,11 +14,11 @@
 //
 //   DEMO_PASSWORD=...  E2E_BASE_URL=http://localhost:8121  node e2e/password-reset.mjs
 //   SMTP_SINK_PORT=2525 changes the port; E2E_SHOTS=<folder> the screenshots.
-import { createServer } from 'node:net'
 import { join, dirname } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { launch, reporter, sleep } from './cdp.mjs'
+import { startSink } from './smtp-sink.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const shots = process.env.E2E_SHOTS || join(here, 'shots', 'password-reset')
@@ -32,64 +32,12 @@ const js = JSON.stringify
 // directly is not noticed; call the native setter, as the other suites do.
 const fill = (selector, value) => b.evaluate(`(() => { const el = document.querySelector(${js(selector)}); if (!el) return false; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${js(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
 
-// ---------------------------------------------------------------------------
-// A fake relay. Only what Go's net/smtp client needs, in the order it needs it.
+// The fake relay lives in e2e/smtp-sink.mjs, so this suite and
+// gmail-recovery.mjs read the school's email the same way.
 
-const inbox = []
-const sink = createServer(socket => {
-  let buffer = ''
-  let data = false
-  let body = ''
-  socket.setEncoding('utf8')
-  socket.write('220 sink.test ESMTP ready\r\n')
-  socket.on('data', chunk => {
-    if (data) {
-      body += chunk
-      const end = body.indexOf('\r\n.\r\n')
-      if (end < 0) return
-      inbox.push(body.slice(0, end))
-      body = ''
-      data = false
-      socket.write('250 2.0.0 queued\r\n')
-      return
-    }
-    buffer += chunk
-    let line
-    while ((line = nextLine()) !== null) {
-      const verb = line.split(' ')[0].toUpperCase()
-      if (verb === 'EHLO') socket.write('250-sink.test\r\n250 8BITMIME\r\n')
-      else if (verb === 'HELO') socket.write('250 sink.test\r\n')
-      else if (verb === 'MAIL' || verb === 'RCPT' || verb === 'RSET' || verb === 'NOOP') socket.write('250 2.1.0 ok\r\n')
-      else if (verb === 'DATA') { data = true; socket.write('354 end with <CRLF>.<CRLF>\r\n'); body = buffer; buffer = ''; return }
-      else if (verb === 'QUIT') { socket.write('221 2.0.0 bye\r\n'); socket.end() }
-      else socket.write('502 5.5.1 not implemented\r\n')
-    }
-  })
-  socket.on('error', () => socket.destroy())
-  function nextLine() {
-    const cut = buffer.indexOf('\r\n')
-    if (cut < 0) return null
-    const out = buffer.slice(0, cut)
-    buffer = buffer.slice(cut + 2)
-    return out
-  }
-})
-await new Promise((resolve, reject) => {
-  sink.once('error', reject)
-  sink.listen(port, '0.0.0.0', resolve)
-})
-console.log(`fake relay listening on 0.0.0.0:${port}`)
-
-// waitForMail waits for one more message than we had, so each request's own
-// message is the one that is read.
-async function waitForMail(had, timeout = 20000) {
-  const end = Date.now() + timeout
-  while (Date.now() < end) {
-    if (inbox.length > had) return inbox[inbox.length - 1]
-    await sleep(200)
-  }
-  return ''
-}
+const sink = await startSink(port)
+const inbox = sink.messages
+const waitForMail = (had, timeout = 20000) => sink.after(had, timeout)
 
 const b = await launch({ base: process.env.E2E_BASE_URL || 'http://localhost:8121', shots })
 const must = async (promise, what) => {

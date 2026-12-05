@@ -2,7 +2,7 @@ import { confirmAction } from '../components/ConfirmDialog'
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ApiError, createUser, getUser, getUsers, isPlaceholderEmail, setUserRole, signInName, setUserStatus, updateUser, type ManagedUser, type NewUser } from '../api/client'
+import { ApiError, clearUserRecoveryEmail, createUser, getUser, getUsers, isPlaceholderEmail, setUserRole, signInName, setUserStatus, updateUser, type ManagedUser, type NewUser } from '../api/client'
 import { useAuth } from '../auth/AuthProvider'
 import { resetUserPassword, type PasswordReset } from '../api/account'
 import { PasswordSlip } from './PasswordSlip'
@@ -88,6 +88,18 @@ export function UsersPage({ permissions }: { permissions: string[] }) {
     catch (cause) { setError(cause instanceof ApiError && cause.code === 'own_password' ? t('c4OwnReset') : t('userSaveError')) }
     finally { setBusy(false) }
   }
+  // Clear a wrong or stale recovery email. The account can add another one
+  // itself afterwards; until it does, only the office can reset its password.
+  async function clearRecovery(user: ManagedUser) {
+    if (!(await confirmAction(t('reAdminClearConfirm'), { tone: 'danger', confirmLabel: t('reAdminClear') }))) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      await authorized(token => clearUserRecoveryEmail(token, user.id))
+      setMessage(t('reAdminCleared'))
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['users'] }), queryClient.invalidateQueries({ queryKey: ['user'] })])
+    } catch { setError(t('reAdminClearFailed')) }
+    finally { setBusy(false) }
+  }
   async function changeRole(user: ManagedUser) {
     if (!(await confirmAction(t('confirmRole', { name: user.display_name, role: chosenRole })))) return
     void run(() => authorized((token) => setUserRole(token, user.id, chosenRole)))
@@ -113,6 +125,22 @@ export function UsersPage({ permissions }: { permissions: string[] }) {
       {selected.isPending ? <p role="status">{t('loadingUsers')}</p> : selected.isError ? <p role="alert">{t('loadUsersError')}</p> : <div className="mt-4 space-y-4"><p className="break-all text-sm text-slate-600">{selected.data.id}</p><p>{t('status')}: {t(selected.data.is_active ? 'active' : 'inactive')}</p>
         {canUpdate && edit && <form onSubmit={update} className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className={ui.label}>{t('displayName')}<input className={inputClass} required maxLength={160} value={edit.display_name} onChange={(e) => setEdit({ ...edit, display_name: e.target.value })} /></label><label className={ui.label}>{t('email')}<input className={inputClass} type="email" required maxLength={254} value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} /></label><button disabled={busy} className={`${ui.primary} sm:justify-self-start`}>{t('saveChanges')}</button></form>}
         <div className="flex flex-wrap items-end gap-3">{canAssign && <label className={ui.label}>{t('role')}<select className={inputClass} value={chosenRole} onChange={(e) => setChosenRole(e.target.value)}>{(chosenRole === 'guardian' ? roles : assignableRoles).map((role) => <option key={role} value={role}>{t(`role_${role}`)}</option>)}</select></label>}{canAssign && chosenRole !== selected.data.role && <button disabled={busy} onClick={() => changeRole(selected.data)} className={ui.secondary}>{t('assignRole')}</button>}{canUpdate && <button disabled={busy} onClick={() => changeStatus(selected.data)} className={ui.secondary}>{t(selected.data.is_active ? 'deactivate' : 'activate')}</button>}{canUpdate && selected.data.id !== me?.id && <button type="button" disabled={busy} onClick={() => void resetPassword(selected.data)} className={ui.danger}><Icon name="lock" className="h-4 w-4" />{t('c4ResetPassword')}</button>}</div>
+        {/* Whether the account can recover itself. An unconfirmed address
+            is the usual reason a reset link never arrives, so it is shown
+            plainly, with the one thing the office can do about a wrong one. */}
+        <div className="border-t border-slate-100 pt-4">
+          <p className={ui.label}>{t('reAdminRecovery')}</p>
+          {selected.data.recovery_email
+            ? <div className="mt-1 space-y-2">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="break-all text-sm text-slate-900">{selected.data.recovery_email}</span>
+                  <StatusBadge tone={selected.data.recovery_email_verified ? 'present' : 'late'}>{t(selected.data.recovery_email_verified ? 'reAdminConfirmed' : 'reAdminUnconfirmed')}</StatusBadge>
+                </p>
+                {!selected.data.recovery_email_verified && <p className="text-xs leading-5 text-slate-600">{t('reAdminUnconfirmedHelp')}</p>}
+                {canUpdate && <button type="button" disabled={busy} onClick={() => void clearRecovery(selected.data)} className={ui.secondary}><Icon name="mail" className="h-4 w-4" />{t(busy ? 'reAdminClearing' : 'reAdminClear')}</button>}
+              </div>
+            : <p className="mt-1 text-sm text-slate-600">{t('reAdminNone')}</p>}
+        </div>
         {reset && reset.user.id === selected.data.id && <div className="space-y-3"><Notice tone="success">{t('c4ResetDone', { count: reset.sessions_revoked })}</Notice><PasswordSlip name={reset.user.display_name} email={reset.user.email} loginId={reset.user.login_id} password={reset.temporary_password} expiresAt={reset.password_expires_at} /><button type="button" className={`${ui.primary} print:hidden`} onClick={() => window.print()}><Icon name="print" className="h-4 w-4" />{t('c4PrintSlip')}</button></div>}
       </div>}
     </section>}

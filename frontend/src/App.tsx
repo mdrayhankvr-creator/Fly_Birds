@@ -11,7 +11,7 @@ import { ConfirmHost } from './components/ConfirmDialog'
 import { ProtectedRoute } from './auth/ProtectedRoute'
 import { LandingPage } from './pages/LandingPage'
 import { PublicLegalPage } from './pages/PublicLegalPage'
-import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages'
+import { ForgotPasswordPage, ResetPasswordPage, VerifyRecoveryEmailPage } from './pages/PasswordResetPages'
 import { PublicFooter } from './components/PublicFooter'
 import { ModernPublicHeader } from './components/ModernPublicHeader'
 import { getPublicPage } from './api/publicPage'
@@ -533,6 +533,9 @@ export default function App() {
         {/* Public: someone who cannot sign in has to be able to reach these. */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        {/* Public: the "confirm this email" link is opened wherever the
+            mailbox is read, which is hardly ever a signed-in browser. */}
+        <Route path="/verify-email" element={<VerifyRecoveryEmailPage />} />
         <Route path="/privacy-policy" element={<PublicLegalPage kind="privacy" />} />
         <Route path="/terms" element={<PublicLegalPage kind="terms" />} />
         <Route path="/verify/:token" element={<VerifyCardPage />} />

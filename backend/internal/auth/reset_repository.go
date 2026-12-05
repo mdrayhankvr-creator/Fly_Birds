@@ -9,18 +9,24 @@ import (
 	"gorm.io/gorm"
 )
 
-// ResetRequest is one row of password_reset_requests (migration 1813): an
-// issued link, or an attempt for an address with no account, which is kept
-// only so the rate limit counts it.
+// ResetRequest is one row of password_reset_requests (migration 1813, 1818):
+// an issued link, or an attempt for an identifier with no account, which is
+// kept only so the rate limit counts it.
 type ResetRequest struct {
-	ID          string     `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	EmailSHA256 []byte     `gorm:"type:bytea;not null;column:email_sha256"`
-	RequesterIP string     `gorm:"not null;column:requester_ip"`
-	UserID      *string    `gorm:"type:uuid;column:user_id"`
-	TokenSHA256 []byte     `gorm:"type:bytea;column:token_sha256"`
-	CreatedAt   time.Time  `gorm:"column:created_at"`
-	ExpiresAt   *time.Time `gorm:"column:expires_at"`
-	UsedAt      *time.Time `gorm:"column:used_at"`
+	ID string `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	// IdentifierSHA256 is the digest of what was typed into "forgot
+	// password", kind and all: an address, a phone number or a Student ID.
+	IdentifierSHA256 []byte `gorm:"type:bytea;not null;column:identifier_sha256"`
+	// RequestGroup ties together the links one request issued, so that one
+	// request for a phone number three siblings share counts once against
+	// the per-identifier limit instead of three times.
+	RequestGroup string     `gorm:"type:uuid;column:request_group"`
+	RequesterIP  string     `gorm:"not null;column:requester_ip"`
+	UserID       *string    `gorm:"type:uuid;column:user_id"`
+	TokenSHA256  []byte     `gorm:"type:bytea;column:token_sha256"`
+	CreatedAt    time.Time  `gorm:"column:created_at"`
+	ExpiresAt    *time.Time `gorm:"column:expires_at"`
+	UsedAt       *time.Time `gorm:"column:used_at"`
 }
 
 func (ResetRequest) TableName() string { return "password_reset_requests" }
@@ -40,30 +46,55 @@ func resetIPColumn(ip string) string {
 	return ip
 }
 
-// FindResetCandidate returns the single active account that signs in with
-// this address. A student login with the placeholder address has no mailbox
-// to send to, and a suspended account is not recovered by email, so neither
-// is a candidate; both answer ErrNotFound, which the service turns into the
-// same reply as a success.
-func (r *GormRepository) FindResetCandidate(ctx context.Context, email string) (User, error) {
-	if IsPlaceholderEmail(email) {
-		return User{}, ErrNotFound
+// FindRecoveryCandidates returns the active accounts "forgot password" may
+// recover with this identifier. A suspended account is not recovered by
+// email and is left out, and so answers the same as an identifier nobody
+// has. Whether each account has anywhere to send to is the service's
+// decision, not this query's.
+//
+// An email address matches two things: the address an account signs in with,
+// as it always has, and any verified recovery address. A phone number
+// matches the number an account signs in with, which several siblings may
+// share. A Student ID matches one student login.
+func (r *GormRepository) FindRecoveryCandidates(ctx context.Context, identifier ResetIdentifier) ([]User, error) {
+	query := r.db.WithContext(ctx).Where("is_active")
+	switch identifier.Kind {
+	case ResetByEmail:
+		if IsPlaceholderEmail(identifier.Value) {
+			// The address a student login gets instead of a mailbox. Nobody
+			// reads it, so it recovers nothing.
+			return nil, ErrNotFound
+		}
+		query = query.Where("email = ? OR (recovery_email = ? AND recovery_email_verified_at IS NOT NULL)", identifier.Value, identifier.Value)
+	case ResetByPhone:
+		query = query.Where("login_phone = ?", identifier.Value)
+	case ResetByLoginID:
+		query = query.Where("login_id = ?", identifier.Value)
+	default:
+		return nil, ErrNotFound
 	}
-	var user User
-	err := r.db.WithContext(ctx).Where("email = ? AND is_active", email).First(&user).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return User{}, ErrNotFound
+	var users []User
+	// The cap is a guard, not a rule: a family of more than eight sharing one
+	// number is a data-entry mistake, not a household.
+	if err := query.Order("created_at").Limit(8).Find(&users).Error; err != nil {
+		return nil, err
 	}
-	return user, err
+	if len(users) == 0 {
+		return nil, ErrNotFound
+	}
+	return users, nil
 }
 
-// RecentResetAttempts counts the rows logged for this address and from this
-// client since the given time. Issued links and logged misses both count, so
-// an address with no account cannot be used to probe the limit.
-func (r *GormRepository) RecentResetAttempts(ctx context.Context, emailDigest []byte, ip string, since time.Time) (ResetAttempts, error) {
+// RecentResetAttempts counts the requests logged for this identifier and from
+// this client since the given time. Issued links and logged misses both
+// count, so an identifier with no account cannot be used to probe the limit.
+// Requests are counted, not rows: one request for a shared phone number
+// issues a link per sibling and still counts once.
+func (r *GormRepository) RecentResetAttempts(ctx context.Context, identifierDigest []byte, ip string, since time.Time) (ResetAttempts, error) {
 	var counts ResetAttempts
-	db := r.db.WithContext(ctx).Model(&ResetRequest{}).Where("created_at >= ?", since)
-	if err := db.Session(&gorm.Session{}).Where("email_sha256 = ?", emailDigest).Count(&counts.ByEmail).Error; err != nil {
+	db := r.db.WithContext(ctx).Model(&ResetRequest{}).
+		Distinct("request_group").Where("created_at >= ?", since)
+	if err := db.Session(&gorm.Session{}).Where("identifier_sha256 = ?", identifierDigest).Count(&counts.ByIdentifier).Error; err != nil {
 		return ResetAttempts{}, err
 	}
 	if column := resetIPColumn(ip); column != "" {
@@ -88,10 +119,15 @@ func pruneResetRequests(tx *gorm.DB, now time.Time) error {
 }
 
 // LogResetAttempt records a request that issued no link.
-func (r *GormRepository) LogResetAttempt(ctx context.Context, emailDigest []byte, ip string, now time.Time) error {
+func (r *GormRepository) LogResetAttempt(ctx context.Context, identifierDigest []byte, ip string, now time.Time) error {
+	group, err := randomUUID()
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&ResetRequest{
-			EmailSHA256: emailDigest, RequesterIP: resetIPColumn(ip), CreatedAt: now,
+			IdentifierSHA256: identifierDigest, RequestGroup: group,
+			RequesterIP: resetIPColumn(ip), CreatedAt: now,
 		}).Error; err != nil {
 			return err
 		}
@@ -99,22 +135,40 @@ func (r *GormRepository) LogResetAttempt(ctx context.Context, emailDigest []byte
 	})
 }
 
-// CreateResetToken records an issued link and audits it in the same
-// transaction. Only the SHA-256 of the token is stored, so the table cannot
-// be read back into a working link, and the audit record names the account
-// without the address: audit records never carry credentials.
-func (r *GormRepository) CreateResetToken(ctx context.Context, emailDigest []byte, ip, userID string, tokenDigest []byte, now, expiresAt time.Time) error {
-	expires := expiresAt
+// CreateResetTokens records the links one request issued and audits each in
+// the same transaction. Only the SHA-256 of a token is stored, so the table
+// cannot be read back into a working link, and an audit record names the
+// account without the address: audit records never carry credentials.
+//
+// The rows share one request group, so the per-identifier limit counts this
+// as a single request however many siblings answered to the number.
+func (r *GormRepository) CreateResetTokens(ctx context.Context, identifierDigest []byte, ip string, issued []IssuedReset, now time.Time) error {
+	if len(issued) == 0 {
+		return nil
+	}
+	group, err := randomUUID()
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&ResetRequest{
-			EmailSHA256: emailDigest, RequesterIP: resetIPColumn(ip), UserID: &userID,
-			TokenSHA256: tokenDigest, CreatedAt: now, ExpiresAt: &expires,
-		}).Error; err != nil {
-			return err
-		}
-		if err := audit.Record(tx, nil, "user.password_reset_requested", "user", userID,
-			map[string]any{"source": "email_link", "expires_at": expires.UTC().Format(time.RFC3339)}); err != nil {
-			return err
+		for _, link := range issued {
+			expires := link.ExpiresAt
+			userID := link.UserID
+			if err := tx.Create(&ResetRequest{
+				IdentifierSHA256: identifierDigest, RequestGroup: group,
+				RequesterIP: resetIPColumn(ip), UserID: &userID,
+				TokenSHA256: link.TokenDigest, CreatedAt: now, ExpiresAt: &expires,
+			}).Error; err != nil {
+				return err
+			}
+			if err := audit.Record(tx, nil, "user.password_reset_requested", "user", userID,
+				map[string]any{
+					"source":     "email_link",
+					"expires_at": expires.UTC().Format(time.RFC3339),
+					"of_group":   len(issued),
+				}); err != nil {
+				return err
+			}
 		}
 		return pruneResetRequests(tx, now)
 	})

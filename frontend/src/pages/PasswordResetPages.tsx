@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
-import { ApiError, checkPasswordResetToken, completePasswordReset, getPasswordResetAvailable, requestPasswordReset } from '../api/client'
+import { ApiError, checkPasswordResetToken, checkRecoveryEmailLink, completePasswordReset, confirmRecoveryEmailByLink, getPasswordResetAvailable, requestPasswordReset } from '../api/client'
 import { ui } from './attendanceUi'
 
 // Both pages are public and deliberately plain: someone locked out of the
@@ -31,7 +31,10 @@ function passwordBytes(value: string): number {
 export function ForgotPasswordPage() {
   const { t, i18n } = useTranslation()
   const available = useQuery({ queryKey: ['auth', 'password-reset-available'], queryFn: ({ signal }) => getPasswordResetAvailable(signal), staleTime: Infinity })
-  const [email, setEmail] = useState('')
+  // One field for all three things people know themselves by here: their
+  // email address, the phone number on the account, or their Student ID. The
+  // sign-in page takes the same three, so the same thing works in both.
+  const [identifier, setIdentifier] = useState('')
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -42,7 +45,7 @@ export function ForgotPasswordPage() {
     if (!event.currentTarget.reportValidity()) return
     setPending(true)
     try {
-      await requestPasswordReset(email.trim(), i18n.language)
+      await requestPasswordReset(identifier.trim(), i18n.language)
       setSent(true)
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 429) setError(t('fpRateLimited'))
@@ -68,8 +71,10 @@ export function ForgotPasswordPage() {
       <p className="mt-3 text-sm leading-6 text-slate-700">{t('fpIntro')}</p>
       {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       <label htmlFor="forgot-email" className="mt-5 block text-sm font-semibold text-slate-700">{t('fpEmail')}</label>
-      <input id="forgot-email" name="email" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254}
-        value={email} onChange={(event) => setEmail(event.target.value)} disabled={pending} className={`${ui.field} py-3`} />
+      {/* type="text", not "email": a phone number and a Student ID are not
+          addresses, and the browser would refuse to submit them. */}
+      <input id="forgot-email" name="identifier" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254}
+        value={identifier} onChange={(event) => setIdentifier(event.target.value)} disabled={pending} className={`${ui.field} py-3`} />
       <button type="submit" disabled={pending} className={`${ui.primary} mt-6 w-full py-3`}>{pending ? t('fpSending') : t('fpSend')}</button>
       <p className="mt-4 text-xs leading-5 text-slate-500">{t('fpPrivacyNote')}</p>
       <p className="mt-2 text-xs leading-5 text-slate-500">{t('fpStudentNote')}</p>
@@ -81,7 +86,7 @@ export function ForgotPasswordPage() {
 // before the form is shown, so a dead link says so straight away instead of
 // after someone has typed a new password twice.
 export function ResetPasswordPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [params] = useSearchParams()
   const token = params.get('token') ?? ''
   const target = useQuery({
@@ -94,7 +99,7 @@ export function ResetPasswordPage() {
   const [show, setShow] = useState(false)
   const [error, setError] = useState('')
   const save = useMutation({
-    mutationFn: () => completePasswordReset(token, password),
+    mutationFn: () => completePasswordReset(token, password, i18n.language),
     onError: (cause) => {
       if (cause instanceof ApiError && cause.code === 'invalid_reset_token') setError(t('fpInvalid'))
       else if (cause instanceof ApiError && cause.code === 'weak_password') setError(t('fpTooShort'))
@@ -149,5 +154,56 @@ export function ResetPasswordPage() {
         value={again} onChange={(event) => setAgain(event.target.value)} disabled={save.isPending} className={`${ui.field} py-3`} />
       <button type="submit" disabled={save.isPending} className={`${ui.primary} mt-6 w-full py-3`}>{save.isPending ? t('fpSaving') : t('fpSave')}</button>
     </form>
+  </Shell>
+}
+
+// VerifyRecoveryEmailPage is where the "confirm this email" link lands. It is
+// public on purpose: the link is opened in whatever browser the mailbox is
+// read in — a phone, a cyber cafe, a brother's laptop — and almost never the
+// one the address was typed into. The single-use token in the link is what
+// stands for the account here, so the page shows only the masked address and
+// the name on the account, never anything to act on.
+export function VerifyRecoveryEmailPage() {
+  const { t } = useTranslation()
+  const [params] = useSearchParams()
+  const token = params.get('token') ?? ''
+  const target = useQuery({
+    queryKey: ['auth', 'recovery-email-link', token],
+    queryFn: ({ signal }) => checkRecoveryEmailLink(token, signal),
+    enabled: token !== '', retry: false, staleTime: Infinity,
+  })
+  const confirm = useMutation({ mutationFn: () => confirmRecoveryEmailByLink(token) })
+
+  if (token === '') {
+    return <Shell title={t('reVerifyTitle')}>
+      <p className="mt-4 text-sm leading-6 text-slate-700">{t('reVerifyNoToken')}</p>
+    </Shell>
+  }
+  if (confirm.isSuccess) {
+    return <Shell title={t('reVerifyTitle')}>
+      <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-900">{t('reVerifyDone')}</p>
+      <p className="mt-4 text-sm"><Link to="/account" className={ui.link}>{t('reVerifyGoAccount')}</Link></p>
+    </Shell>
+  }
+  if (target.isPending) {
+    return <Shell title={t('reVerifyTitle')}><p className="mt-4 text-sm text-slate-700">{t('reVerifyChecking')}</p></Shell>
+  }
+  const failed = target.isError ? target.error : confirm.error
+  if (target.isError) {
+    const unavailable = failed instanceof ApiError && failed.status === 503
+    return <Shell title={t('reVerifyTitle')}>
+      <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800">{unavailable ? t('reVerifyUnavailable') : t('reVerifyInvalid')}</p>
+    </Shell>
+  }
+  return <Shell title={t('reVerifyTitle')}>
+    {target.data?.display_name && <p className="mt-2 text-sm font-semibold text-slate-700">{t('reVerifyFor', { name: target.data.display_name })}</p>}
+    {target.data?.email && <p className="mt-1 break-all text-sm text-slate-600">{t('reVerifyAddress', { email: target.data.email })}</p>}
+    <p className="mt-4 text-sm leading-6 text-slate-700">{t('reVerifyLead')}</p>
+    {confirm.isError && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+      {confirm.error instanceof ApiError && confirm.error.code === 'invalid_recovery_verification' ? t('reVerifyInvalid') : t('reVerifyError')}
+    </p>}
+    <button type="button" onClick={() => confirm.mutate()} disabled={confirm.isPending} className={`${ui.primary} mt-6 w-full py-3`}>
+      {t(confirm.isPending ? 'reVerifySaving' : 'reVerifySubmit')}
+    </button>
   </Shell>
 }

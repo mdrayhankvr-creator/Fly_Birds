@@ -124,7 +124,7 @@ func TestPostgresForgotPasswordEndpoints(t *testing.T) {
 
 	// 4. The limit on one address answers 429. It counts attempts for
 	//    addresses with no account too, so this leaks nothing.
-	for i := 1; i < auth.ResetMaxPerEmail; i++ {
+	for i := 1; i < auth.ResetMaxPerIdentifier; i++ {
 		if again := post(router, "/auth/password/forgot", `{"email":"`+email+`"}`); again.Code != http.StatusAccepted {
 			t.Fatalf("request %d: %d %s", i+1, again.Code, again.Body.String())
 		}

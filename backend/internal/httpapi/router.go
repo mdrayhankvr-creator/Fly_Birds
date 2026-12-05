@@ -160,6 +160,18 @@ func NewRouterWithDocuments(service *auth.Service, secureCookies bool, grants *r
 	authRoutes.POST("/password/forgot", handler.forgotPassword)
 	authRoutes.GET("/password/reset", handler.resetPasswordTarget)
 	authRoutes.POST("/password/reset", handler.resetPassword)
+	// The recovery email on an account. Confirming one is public, because
+	// the emailed link is opened wherever the mailbox is read and that is
+	// usually not a signed-in browser; the single-use token is what stands
+	// for the account there.
+	authRoutes.GET("/recovery-email/verify", handler.recoveryEmailVerification)
+	authRoutes.POST("/recovery-email/verify", handler.confirmRecoveryEmail)
+	authRoutes.GET("/recovery-email", RequireAuth(service), RequirePermission(service, "auth:read_self"), moduleGuard("authentication"), handler.recoveryEmail)
+	// Adding or changing the address needs the account's current password,
+	// so it sits behind the same permission as changing the password: every
+	// role that may change its own password may give its own address.
+	authRoutes.POST("/recovery-email", RequireAuth(service), RequirePermission(service, "auth:password_change_self"), moduleGuard("authentication"), handler.setRecoveryEmail)
+	authRoutes.POST("/recovery-email/code", RequireAuth(service), RequirePermission(service, "auth:password_change_self"), moduleGuard("authentication"), handler.confirmRecoveryEmailByCode)
 	authRoutes.GET("/me", RequireAuth(service), RequirePermission(service, "auth:read_self"), moduleGuard("authentication"), handler.me)
 	authRoutes.GET("/permissions", RequireAuth(service), RequirePermission(service, "auth:read_self"), moduleGuard("permissions"), handler.permissions)
 	authRoutes.POST("/password", RequireAuth(service), RequirePermission(service, "auth:password_change_self"), moduleGuard("authentication"), handler.changePassword)
@@ -184,6 +196,7 @@ func NewRouterWithDocuments(service *auth.Service, secureCookies bool, grants *r
 	management.PATCH("/users/:id/status", RequirePermission(service, "users:update"), moduleGuard("permissions"), RequireAdministrator(), usersHandler.status)
 	management.PATCH("/users/:id/login-phone", RequirePermission(service, "users:update"), moduleGuard("permissions"), RequireAdministrator(), usersHandler.loginPhone)
 	management.POST("/users/:id/password-reset", RequirePermission(service, "users:update"), moduleGuard("permissions"), RequireAdministrator(), usersHandler.resetPassword)
+	management.DELETE("/users/:id/recovery-email", RequirePermission(service, "users:update"), moduleGuard("permissions"), RequireAdministrator(), handler.clearUserRecoveryEmail)
 	management.GET("/audit/actions", RequirePermission(service, "audit:read"), moduleGuard("permissions"), RequireAdministrator(), (&auditHandler{service: auditService}).actions)
 	registerAdmin(management, service, adminServices, moduleGuard("permissions"))
 	registerAnalytics(management, service, analyticsService, schoolService, moduleGuard)
