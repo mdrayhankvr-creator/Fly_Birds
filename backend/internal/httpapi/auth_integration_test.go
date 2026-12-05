@@ -157,13 +157,20 @@ func TestPostgresAuthHTTPLifecycle(t *testing.T) {
 	if err := db.First(&session, "id = ?", sessionID).Error; err != nil || bytes.Equal(session.RefreshHash, firstHash) {
 		t.Fatal("rotated refresh hash was not persisted")
 	}
-	if got := perform(router, http.MethodPost, "/auth/refresh", "", cookies, map[string]string{"X-CSRF-Token": csrf}).Code; got != http.StatusUnauthorized {
-		t.Fatalf("reused refresh token status %d", got)
+	// The pair just rotated away from is honoured once: the browser that
+	// never received this answer is holding nothing else.
+	graced := perform(router, http.MethodPost, "/auth/refresh", "", cookies, map[string]string{"X-CSRF-Token": csrf})
+	if graced.Code != http.StatusOK {
+		t.Fatalf("superseded refresh token status %d", graced.Code)
+	}
+	gracedCookies, gracedCSRF := sessionCookies(t, graced)
+	if gracedCookies[0].Value == cookies[0].Value || gracedCookies[0].Value == newCookies[0].Value {
+		t.Fatal("the grace answer did not carry a pair of its own")
 	}
 	if got := perform(router, http.MethodGet, "/auth/me", "", nil, map[string]string{"Authorization": "Bearer " + newAccess}).Code; got != http.StatusOK {
 		t.Fatalf("refreshed access /auth/me status %d", got)
 	}
-	if got := perform(router, http.MethodPost, "/auth/logout", "", newCookies, map[string]string{"X-CSRF-Token": newCSRF}).Code; got != http.StatusNoContent {
+	if got := perform(router, http.MethodPost, "/auth/logout", "", gracedCookies, map[string]string{"X-CSRF-Token": gracedCSRF}).Code; got != http.StatusNoContent {
 		t.Fatalf("logout status %d", got)
 	}
 	if err := db.First(&session, "id = ?", sessionID).Error; err != nil || session.RevokedAt == nil {
@@ -172,7 +179,8 @@ func TestPostgresAuthHTTPLifecycle(t *testing.T) {
 	if got := perform(router, http.MethodGet, "/auth/me", "", nil, map[string]string{"Authorization": "Bearer " + newAccess}).Code; got != http.StatusUnauthorized {
 		t.Fatalf("revoked access /auth/me status %d", got)
 	}
-	if got := perform(router, http.MethodPost, "/auth/refresh", "", newCookies, map[string]string{"X-CSRF-Token": newCSRF}).Code; got != http.StatusUnauthorized {
+	if got := perform(router, http.MethodPost, "/auth/refresh", "", gracedCookies, map[string]string{"X-CSRF-Token": gracedCSRF}).Code; got != http.StatusUnauthorized {
 		t.Fatalf("revoked refresh token status %d", got)
 	}
+	_, _ = newCookies, newCSRF
 }
