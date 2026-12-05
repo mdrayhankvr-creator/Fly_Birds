@@ -2,7 +2,6 @@ package blueprints
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/mdrayhankvr-creator/Fly_Birds/backend/internal/audit"
 	"gorm.io/gorm"
@@ -92,7 +91,7 @@ func (r *Repository) SaveFourthPolicy(ctx context.Context, actor, classID string
 				return err
 			}
 			if ineligible != 0 {
-				return fmt.Errorf("%w: existing fourth-subject choices are ineligible; review them before enabling the policy", ErrInvalid)
+				return invalidBecause("existing fourth-subject choices are ineligible; review them before enabling the policy")
 			}
 			for _, subject := range []string{p.MaleSubjectID, p.FemaleSubjectID} {
 				if err := tx.Raw(`SELECT count(*) FROM academic_class_subjects acs JOIN academic_subjects s ON s.id=acs.subject_id
@@ -109,14 +108,14 @@ WHERE acs.class_id=? AND acs.is_fourth_subject AND (s.code='111' OR lower(s.name
 				return err
 			}
 			if exists != 0 {
-				return fmt.Errorf("%w: Religion is configured as fourth; correct the class mapping first", ErrInvalid)
+				return invalidBecause("Religion is configured as a fourth subject; correct the class mapping first")
 			}
 			if err := tx.Raw(`SELECT count(*) FROM academic_class_subjects acs JOIN academic_subjects s ON s.id=acs.subject_id
 WHERE acs.class_id=? AND (s.code='111' OR lower(s.name_en) LIKE '%religion%')`, classID).Row().Scan(&exists); err != nil {
 				return err
 			}
 			if exists > 1 {
-				return fmt.Errorf("%w: multiple religion courses need student-specific applicability before this policy can be enabled", ErrInvalid)
+				return invalidBecause("the class offers more than one Religion Education course, so this default rule cannot decide a fourth subject; leave it off and record each student's own fourth subject")
 			}
 			if p.SwapGroupID != "" {
 				if err := tx.Raw(`SELECT count(*) FROM academic_classes c JOIN academic_groups g ON g.id=? AND g.is_active
