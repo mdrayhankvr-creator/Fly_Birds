@@ -46,6 +46,26 @@ func (m *captureMailer) next(t *testing.T) mailer.Message {
 	}
 }
 
+// nextLink waits for the next message that carries a reset link, skipping
+// anything else the account is sent meanwhile. A completed reset also mails a
+// "your password was changed" notice, so the link a later request issues is
+// not always the next message in the box.
+func (m *captureMailer) nextLink(t *testing.T) mailer.Message {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case message := <-m.sent:
+			if strings.Contains(message.Text, "/reset-password?token=") {
+				return message
+			}
+		case <-deadline:
+			t.Fatal("no message with a reset link was sent")
+			return mailer.Message{}
+		}
+	}
+}
+
 // silent reports that nothing was sent. A short wait is enough: the send is
 // started before RequestPasswordReset returns.
 func (m *captureMailer) silent(t *testing.T) {
@@ -132,7 +152,7 @@ func (f *resetFixture) request(t *testing.T, ctx context.Context, email, ip, lan
 	if err := f.service.RequestPasswordReset(ctx, email, ip, language); err != nil {
 		t.Fatalf("request a reset link: %v", err)
 	}
-	return linkToken(t, f.mail.next(t))
+	return linkToken(t, f.mail.nextLink(t))
 }
 
 func openResetDB(t *testing.T) (context.Context, *gorm.DB) {
@@ -201,7 +221,7 @@ func TestPostgresPasswordResetLink(t *testing.T) {
 		t.Fatalf("check the link: %+v %v", target, err)
 	}
 
-	user, revoked, err := f.service.CompletePasswordReset(ctx, token, "ReplacementPassword!456")
+	user, revoked, err := f.service.CompletePasswordReset(ctx, token, "ReplacementPassword!456", "en")
 	if err != nil {
 		t.Fatalf("set the password through the link: %v", err)
 	}
@@ -237,11 +257,11 @@ func TestPostgresPasswordResetLinkIsSingleUse(t *testing.T) {
 	f := newResetFixture(t, ctx, db)
 
 	token := f.request(t, ctx, f.email, f.ip, "en")
-	if _, _, err := f.service.CompletePasswordReset(ctx, token, "FirstReplacement!123"); err != nil {
+	if _, _, err := f.service.CompletePasswordReset(ctx, token, "FirstReplacement!123", "en"); err != nil {
 		t.Fatal(err)
 	}
 	// Used once, and that is the end of it.
-	if _, _, err := f.service.CompletePasswordReset(ctx, token, "SecondReplacement!123"); !errors.Is(err, ErrResetTokenInvalid) {
+	if _, _, err := f.service.CompletePasswordReset(ctx, token, "SecondReplacement!123", "en"); !errors.Is(err, ErrResetTokenInvalid) {
 		t.Fatalf("the link worked a second time: %v", err)
 	}
 	if _, err := f.service.PasswordResetTarget(ctx, token); !errors.Is(err, ErrResetTokenInvalid) {
@@ -265,21 +285,21 @@ func TestPostgresPasswordResetLinkIsSingleUse(t *testing.T) {
 	if _, err := f.service.PasswordResetTarget(ctx, expiring); !errors.Is(err, ErrResetTokenInvalid) {
 		t.Fatalf("an expired link still passes the check: %v", err)
 	}
-	if _, _, err := f.service.CompletePasswordReset(ctx, expiring, "ThirdReplacement!123"); !errors.Is(err, ErrResetTokenInvalid) {
+	if _, _, err := f.service.CompletePasswordReset(ctx, expiring, "ThirdReplacement!123", "en"); !errors.Is(err, ErrResetTokenInvalid) {
 		t.Fatalf("an expired link set the password: %v", err)
 	}
 
 	// A token that was never issued, and a string that is not a token at all.
 	unknown, _ := randomOpaque()
 	for _, bad := range []string{unknown, "not-a-token", ""} {
-		if _, _, err := f.service.CompletePasswordReset(ctx, bad, "FourthReplacement!123"); !errors.Is(err, ErrResetTokenInvalid) {
+		if _, _, err := f.service.CompletePasswordReset(ctx, bad, "FourthReplacement!123", "en"); !errors.Is(err, ErrResetTokenInvalid) {
 			t.Fatalf("token %q: %v", bad, err)
 		}
 	}
 	// A short password is refused before the link is touched, so the link
 	// survives a mistyped attempt.
 	live := f.request(t, ctx, f.email, f.ip, "en")
-	if _, _, err := f.service.CompletePasswordReset(ctx, live, "short"); !errors.Is(err, ErrWeakPassword) {
+	if _, _, err := f.service.CompletePasswordReset(ctx, live, "short", "en"); !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("a short password: %v", err)
 	}
 	if _, err := f.service.PasswordResetTarget(ctx, live); err != nil {
@@ -299,10 +319,10 @@ func TestPostgresPasswordResetOlderLinksDie(t *testing.T) {
 	if first == second {
 		t.Fatal("two requests produced the same token")
 	}
-	if _, _, err := f.service.CompletePasswordReset(ctx, second, "ReplacementPassword!456"); err != nil {
+	if _, _, err := f.service.CompletePasswordReset(ctx, second, "ReplacementPassword!456", "en"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.service.CompletePasswordReset(ctx, first, "AnotherReplacement!789"); !errors.Is(err, ErrResetTokenInvalid) {
+	if _, _, err := f.service.CompletePasswordReset(ctx, first, "AnotherReplacement!789", "en"); !errors.Is(err, ErrResetTokenInvalid) {
 		t.Fatalf("the earlier link still works: %v", err)
 	}
 	var live int64
@@ -327,12 +347,12 @@ func TestPostgresPasswordResetUnknownAddress(t *testing.T) {
 	f.mail.silent(t)
 	// Logged all the same, so the next attempt for it is counted.
 	var logged int64
-	db.Model(&ResetRequest{}).Where("email_sha256 = ?", emailDigest(unknown)).Count(&logged)
+	db.Model(&ResetRequest{}).Where("identifier_sha256 = ?", identifierDigest(ResetIdentifier{Kind: ResetByEmail, Value: unknown})).Count(&logged)
 	if logged != 1 {
 		t.Fatalf("an unknown address logged %d attempts", logged)
 	}
 	var tokens int64
-	db.Model(&ResetRequest{}).Where("email_sha256 = ? AND token_sha256 IS NOT NULL", emailDigest(unknown)).Count(&tokens)
+	db.Model(&ResetRequest{}).Where("identifier_sha256 = ? AND token_sha256 IS NOT NULL", identifierDigest(ResetIdentifier{Kind: ResetByEmail, Value: unknown})).Count(&tokens)
 	if tokens != 0 {
 		t.Fatalf("a link was issued for an address with no account (%d)", tokens)
 	}
@@ -375,7 +395,7 @@ func TestPostgresPasswordResetRateLimit(t *testing.T) {
 	ctx, db := openResetDB(t)
 	f := newResetFixture(t, ctx, db)
 
-	for i := 0; i < ResetMaxPerEmail; i++ {
+	for i := 0; i < ResetMaxPerIdentifier; i++ {
 		f.request(t, ctx, f.email, f.ip, "en")
 	}
 	if err := f.service.RequestPasswordReset(ctx, f.email, f.ip, "en"); !errors.Is(err, ErrResetRateLimited) {
@@ -390,7 +410,7 @@ func TestPostgresPasswordResetRateLimit(t *testing.T) {
 	// limit says nothing about whether the address exists.
 	random, _ := randomOpaque()
 	unknown := "nobody-" + strings.ToLower(strings.NewReplacer("-", "", "_", "").Replace(random))[:12] + "@example.test"
-	for i := 0; i < ResetMaxPerEmail; i++ {
+	for i := 0; i < ResetMaxPerIdentifier; i++ {
 		if err := f.service.RequestPasswordReset(ctx, unknown, f.ip, "en"); err != nil {
 			t.Fatal(err)
 		}
