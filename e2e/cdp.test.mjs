@@ -82,6 +82,26 @@ test('a lost connection fails commands instead of hanging', async () => {
   await assertCleanedUp()
 })
 
+test('a page that stops answering fails its command instead of hanging', async () => {
+  // A renderer can stop answering DevTools with nothing to say about it; the
+  // run must not wait for it for ever. waitFor passes the reason on rather
+  // than taking it for a page that is still loading.
+  const saved = process.env.E2E_CDP_TIMEOUT_MS
+  process.env.E2E_CDP_TIMEOUT_MS = '700'
+  let b
+  try {
+    b = await withFake('silent-on:Runtime.evaluate')
+    const started = Date.now()
+    await assert.rejects(b.evaluate('1 + 1'), /the page stopped responding: Runtime.evaluate gave no answer within 700 ms/)
+    await assert.rejects(b.waitFor('document.title', 5000), /stopped responding/)
+    assert.ok(Date.now() - started < 5000, `commands were not bounded (${Date.now() - started} ms)`)
+  } finally {
+    if (saved === undefined) delete process.env.E2E_CDP_TIMEOUT_MS; else process.env.E2E_CDP_TIMEOUT_MS = saved
+    if (b) await b.close()
+    await assertCleanedUp()
+  }
+})
+
 test('login waits for the app origin before touching storage or signing in', async () => {
   const events = join(work, 'login-context-events')
   rmSync(events, { force: true })
@@ -148,6 +168,29 @@ test('login succeeds after a delayed app navigation in a real browser', { skip: 
     await b.login('disposable@example.test', 'fixture-password', 'bn')
     assert.equal(await b.evaluate('location.origin'), base)
     assert.equal(await b.evaluate("localStorage.getItem('flybirds.language')"), 'bn')
+  } finally {
+    if (b) await b.close()
+    await new Promise(resolve => server.close(resolve))
+    await assertCleanedUp()
+  }
+})
+
+test('a browser dialog is answered and kept, not left to freeze the page', { skip: !installed && 'no Chromium-based browser installed' }, async () => {
+  // confirm() and the prompt a page raises over unsaved work block the
+  // renderer until somebody answers; no suite wants one, and a test may want
+  // to know it was asked.
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<!doctype html><title>Disposable</title><script>setTimeout(() => confirm("leave without saving?"), 0)</script>')
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  let b
+  try {
+    b = await launch({ base: `http://127.0.0.1:${server.address().port}`, shots })
+    await b.go('/')
+    for (let i = 0; i < 50 && !b.dialogs.length; i++) await new Promise(r => setTimeout(r, 100))
+    assert.deepEqual(b.dialogs, ['leave without saving?'])
+    assert.equal(await b.evaluate('1 + 1'), 2, 'the page was left frozen by the dialog')
   } finally {
     if (b) await b.close()
     await new Promise(resolve => server.close(resolve))
