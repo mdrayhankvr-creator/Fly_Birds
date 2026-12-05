@@ -9,6 +9,10 @@ export type AuthUser = {
   must_change_password?: boolean
   // A student sign-in ID; students without an email have a placeholder address.
   login_id?: string
+  // The address the account itself gave for recovering a forgotten password.
+  // It is worth nothing until it has been confirmed, so the two travel
+  // together; see getRecoveryEmail for the live state.
+  recovery_email?: string
 }
 
 export type AuthSession = {
@@ -83,13 +87,14 @@ export async function getPasswordResetAvailable(signal?: AbortSignal): Promise<b
   }
 }
 
-// The answer is the same whether or not the address has an account, so
-// nothing here tells the page whether a message was sent.
-export async function requestPasswordReset(email: string, language: string): Promise<void> {
+// identifier is an email address, a phone number or a Student ID. The answer
+// is the same whatever happened, so nothing here tells the page whether a
+// message was sent, or to whom.
+export async function requestPasswordReset(identifier: string, language: string): Promise<void> {
   await authRequest('/auth/password/forgot', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, language: language === 'bn' ? 'bn' : 'en' }),
+    body: JSON.stringify({ identifier, language: language === 'bn' ? 'bn' : 'en' }),
   })
 }
 
@@ -99,13 +104,53 @@ export async function checkPasswordResetToken(token: string, signal?: AbortSigna
   return (await response.json()).data as { display_name: string }
 }
 
-export async function completePasswordReset(token: string, newPassword: string): Promise<number> {
+export async function completePasswordReset(token: string, newPassword: string, language: string): Promise<number> {
   const response = await authRequest('/auth/password/reset', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, new_password: newPassword }),
+    body: JSON.stringify({ token, new_password: newPassword, language: language === 'bn' ? 'bn' : 'en' }),
   })
   return ((await response.json()).data?.sessions_revoked ?? 0) as number
+}
+
+// The recovery email on the account. A student who signs in with a Student ID
+// has no mailbox of their own, so this is the only way "forgot password" can
+// reach them; an address counts for nothing until it has been confirmed.
+export type RecoveryEmailState = {
+  email?: string
+  verified: boolean
+  pending_expires_at?: string
+  // False when the school has no mail relay: the card then explains that
+  // email is not set up rather than offering a field that could never work.
+  available: boolean
+}
+
+export const getRecoveryEmail = (token: string) =>
+  bearerRequest<RecoveryEmailState>('/auth/recovery-email', token, {})
+
+// The account's current password is required, because an address a thief
+// controls is the account.
+export const setRecoveryEmail = (token: string, email: string, current_password: string, language: string) =>
+  bearerRequest<RecoveryEmailState>('/auth/recovery-email', token,
+    json('POST', { email, current_password, language: language === 'bn' ? 'bn' : 'en' }))
+
+export const confirmRecoveryEmailByCode = (token: string, code: string) =>
+  bearerRequest<{ email: string; verified: boolean }>('/auth/recovery-email/code', token, json('POST', { code }))
+
+// Confirming by link takes no session: the link is opened wherever the
+// mailbox is read, which is usually not the browser the address was typed in.
+export async function checkRecoveryEmailLink(token: string, signal?: AbortSignal): Promise<{ display_name: string; email: string }> {
+  const response = await authRequest(`/auth/recovery-email/verify?token=${encodeURIComponent(token)}`, { signal })
+  return (await response.json()).data as { display_name: string; email: string }
+}
+
+export async function confirmRecoveryEmailByLink(token: string): Promise<{ display_name: string; email: string }> {
+  const response = await authRequest('/auth/recovery-email/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+  return (await response.json()).data as { display_name: string; email: string }
 }
 
 let refreshInFlight: Promise<AuthSession> | null = null
@@ -226,7 +271,7 @@ export const putSchoolModule = (token: string, key: string, enabled: boolean) =>
   { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) },
 )
 
-export type ManagedUser = { id: string; email: string; display_name: string; role: string; is_active: boolean; login_id?: string }
+export type ManagedUser = { id: string; email: string; display_name: string; role: string; is_active: boolean; login_id?: string; login_phone?: string; recovery_email?: string; recovery_email_verified?: boolean }
 // Student logins made without an email have a placeholder address here;
 // they sign in with their sign-in ID (login_id).
 export const isPlaceholderEmail = (email: string) => email.toLowerCase().endsWith('@no-email.invalid')
@@ -352,6 +397,12 @@ export async function switchChild(token: string, userId: string): Promise<AuthSe
   const session = await bearerRequest<AuthSession>('/auth/switch', token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userId }) })
   return session
 }
+
+// Clearing another account's recovery email: for a wrong or stale address an
+// administrator is told about. It is audited, and the account can add a new
+// address itself afterwards.
+export const clearUserRecoveryEmail = (token: string, userId: string) =>
+  bearerRequest<{ id: string; cleared: boolean }>(`/users/${encodeURIComponent(userId)}/recovery-email`, token, { method: 'DELETE' })
 
 export const setLoginPhone = (token: string, userId: string, login_phone: string) =>
   bearerRequest<{ id: string; login_phone?: string }>(`/users/${encodeURIComponent(userId)}/login-phone`, token, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_phone }) })

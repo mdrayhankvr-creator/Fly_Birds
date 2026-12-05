@@ -41,6 +41,7 @@ import { publicDesignTranslations } from './publicDesignTranslations'
 import { diaryCommentTranslations } from './diaryCommentTranslations'
 import { profileRedesignTranslations } from './profileRedesignTranslations'
 import { passwordResetTranslations } from './passwordResetTranslations'
+import { gmailRecoveryTranslations } from './gmailRecoveryTranslations'
 import { studentSetupTranslations } from './studentSetupTranslations'
 import { teacherSetupTranslations } from './teacherSetupTranslations'
 
@@ -240,6 +241,8 @@ i18n.addResourceBundle('en', 'translation', profileRedesignTranslations.en, true
 i18n.addResourceBundle('bn', 'translation', profileRedesignTranslations.bn, true, true)
 i18n.addResourceBundle('en', 'translation', passwordResetTranslations.en, true, true)
 i18n.addResourceBundle('bn', 'translation', passwordResetTranslations.bn, true, true)
+i18n.addResourceBundle('en', 'translation', gmailRecoveryTranslations.en, true, true)
+i18n.addResourceBundle('bn', 'translation', gmailRecoveryTranslations.bn, true, true)
 i18n.addResourceBundle('en', 'translation', studentSetupTranslations.en, true, true)
 i18n.addResourceBundle('bn', 'translation', studentSetupTranslations.bn, true, true)
 i18n.addResourceBundle('en', 'translation', teacherSetupTranslations.en, true, true)
