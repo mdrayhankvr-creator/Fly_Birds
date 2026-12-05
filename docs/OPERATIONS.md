@@ -73,10 +73,22 @@ fb exec backend /app/create-user -email head.office@school.example.edu.bd -role 
 
 A school prepared with `school-provision` prints this command with its own
 environment file filled in. No default administrator or password exists:
-the first account is always created this way, by someone at the server.
-`create-user` refuses to run without an interactive terminal, so the
-password is never passed on a command line or stored in shell history. In
-Git Bash on Windows, prefix the command with `MSYS_NO_PATHCONV=1`.
+the first account is always created this way, by someone at the server. The
+password is never passed on a command line, so it cannot reach shell history.
+In Git Bash on Windows, prefix the command with `MSYS_NO_PATHCONV=1`.
+
+Where there is no terminal to type at — a provisioning script, or a
+disposable test stack — put the password in `NEW_USER_PASSWORD` instead and
+nothing is prompted. Add `-must-change-password` so the account has to choose
+its own password at the first sign-in, which is what a handover needs:
+
+```sh
+fb exec -e NEW_USER_PASSWORD backend /app/create-user   -email head.office@school.example.edu.bd -role admin   -name "Office Administrator" -must-change-password
+```
+
+Pass the variable from the environment, as above, rather than writing it in
+the command. With neither a terminal nor `NEW_USER_PASSWORD` the command
+stops and says so; it never invents a password.
 
 Sign in at `https://<SCHOOL_DOMAIN>/login` with that account. Create every
 other account from **Admin → Users** in the app, not from the command line.
