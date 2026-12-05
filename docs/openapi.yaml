@@ -266,6 +266,83 @@ paths:
         '400': { description: 'invalid_request, weak_password or invalid_reset_token', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '503': { description: reset_unavailable; this installation sends no email, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+  /auth/recovery-email:
+    get:
+      operationId: getRecoveryEmail
+      summary: Report the signed-in account's recovery email and whether it is confirmed
+      description: "Requires auth:read_self. Also reports whether the school can send email at all, so the page can explain why no field is offered rather than showing nothing. An unconfirmed address receives no reset link, which is the usual reason a link never arrives."
+      tags: [authentication]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: The account's recovery email, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryEmailStateResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: setRecoveryEmail
+      summary: Add or change the signed-in account's recovery email
+      description: "Requires auth:password_change_self and the account's current password, because an address a thief controls is the account. The address is stored unconfirmed and a single-use link, with a 6-digit code as a fallback, is emailed to it; it is valid for 30 minutes and the address receives nothing until one of them comes back. Replacing a confirmed address emails the old one a notice. user.recovery_email_set is audited without the address. 503 means no mail relay is configured, so no address can be confirmed."
+      tags: [authentication]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryEmailInput' }
+      responses:
+        '202': { description: Stored unconfirmed; a confirmation email is on its way, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryEmailStateResponse' } } } }
+        '400': { description: 'invalid_recovery_email, invalid_current_password or recovery_email_unchanged', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { description: recovery_email_rate_limited; five confirmation emails an hour for one account, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '503': { description: recovery_email_unavailable; this installation sends no email, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+  /auth/recovery-email/code:
+    post:
+      operationId: confirmRecoveryEmailByCode
+      summary: Confirm the signed-in account's recovery email with the 6-digit code
+      description: "Requires auth:password_change_self. The fallback for a reader whose mail client swallowed the link. Guesses are counted and the confirmation dies on the sixth, so a new message must be asked for; a wrong code, an expired one and a used one are one error."
+      tags: [authentication]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryEmailCodeInput' }
+      responses:
+        '200': { description: The address is confirmed, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryEmailConfirmedResponse' } } } }
+        '400': { description: invalid_recovery_verification; unknown, expired, already used or guessed at too often, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { description: recovery_email_unavailable; this installation sends no email, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+  /auth/recovery-email/verify:
+    get:
+      operationId: checkRecoveryEmailVerification
+      summary: Check a recovery email confirmation link before using it
+      description: Public, because the link is opened wherever the mailbox is read and that is usually not a signed-in browser. Reports whose account it belongs to without using it up. The address is returned with most of the mailbox name hidden, since anyone holding the link reaches this.
+      tags: [authentication]
+      security: []
+      parameters: [{ name: token, in: query, required: true, schema: { type: string, maxLength: 64 }, description: The token from the confirmation link }]
+      responses:
+        '200': { description: The link is usable, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryEmailVerificationResponse' } } } }
+        '400': { description: invalid_recovery_verification; unknown, expired, already used, or left over from an address the account has since changed, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '503': { description: recovery_email_unavailable; this installation sends no email, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+    post:
+      operationId: confirmRecoveryEmail
+      summary: Confirm a recovery email with the emailed link
+      description: Public and single-use. Afterwards the address can receive password reset links for that account, and user.recovery_email_verified is audited with the address's domain only.
+      tags: [authentication]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryEmailTokenInput' }
+      responses:
+        '200': { description: The address is confirmed, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryEmailConfirmedResponse' } } } }
+        '400': { description: invalid_recovery_verification; unknown, expired, already used or stale, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { description: recovery_email_unavailable; this installation sends no email, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
   /roles:
     get:
       operationId: listRoles
@@ -690,6 +767,22 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: own_password }
+  /users/{id}/recovery-email:
+    delete:
+      operationId: clearUserRecoveryEmail
+      tags: [users]
+      summary: Clear another account's recovery email
+      description: "Requires active admin, users:update, and the permissions module. For a wrong or stale address the office is told about — a mistyped one that can never be confirmed, or a family address that no longer belongs to the family. It kills any confirmation still outstanding, and user.recovery_email_cleared is audited with the address's domain only, never the address. The account can add a new address itself afterwards. 503 means this installation sends no email."
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: The address is gone, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryEmailClearedResponse' } } } }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { description: recovery_email_unavailable; this installation sends no email, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } } }
   /users/{id}/login-phone:
     patch:
       operationId: setUserLoginPhone
@@ -5644,9 +5737,9 @@ components:
     ForgotPasswordInput:
       type: object
       additionalProperties: false
-      required: [email]
       properties:
-        email: { type: string, format: email, maxLength: 254 }
+        identifier: { type: string, maxLength: 254, description: An email address, a Bangladeshi mobile number or a student sign-in ID }
+        email: { type: string, maxLength: 254, description: The field this form had when it only took an address; still read so a page cached from an older release keeps working. identifier wins when both are given }
         language: { type: string, enum: [en, bn], description: Language of the email; anything else is sent in English }
     ForgotPasswordResponse:
       type: object
@@ -5674,6 +5767,72 @@ components:
       properties:
         token: { type: string, maxLength: 64, description: The token from the emailed link }
         new_password: { type: string, format: password, minLength: 12, maxLength: 72, description: 12 to 72 UTF-8 bytes }
+        language: { type: string, enum: [en, bn], description: Language of the "your password was changed" notice }
+    RecoveryEmailStateResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [verified, available]
+          properties:
+            email: { type: string, description: The address on the account, confirmed or not; absent when there is none }
+            verified: { type: boolean, description: Whether a link or code from that address has come back. Only a confirmed address receives a reset link }
+            pending_expires_at: { type: string, format: date-time, description: When the outstanding confirmation stops working; absent when none is outstanding }
+            available: { type: boolean, description: False when the school has no mail relay, which is why the page explains that email is not set up instead of offering a field }
+    RecoveryEmailInput:
+      type: object
+      additionalProperties: false
+      required: [email, current_password]
+      properties:
+        email: { type: string, format: email, maxLength: 254, description: The address to confirm, such as a family Gmail address }
+        current_password: { type: string, format: password, maxLength: 72, description: The account's current password; required because an address a thief controls is the account }
+        language: { type: string, enum: [en, bn], description: Language of the confirmation email }
+    RecoveryEmailCodeInput:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, maxLength: 16, description: The 6-digit code from the confirmation email; spaces and a dash are ignored and Bangla digits are accepted }
+    RecoveryEmailTokenInput:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 64, description: The token from the confirmation link }
+    RecoveryEmailVerificationResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [valid, display_name, email]
+          properties:
+            valid: { type: boolean }
+            display_name: { type: string, description: Whose account the link belongs to }
+            email: { type: string, description: The address being confirmed, with most of the mailbox name hidden }
+    RecoveryEmailConfirmedResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [verified]
+          properties:
+            verified: { type: boolean }
+            display_name: { type: string }
+            email: { type: string, description: The confirmed address, with most of the mailbox name hidden }
+    RecoveryEmailClearedResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, cleared, recovery_email_verified]
+          properties:
+            id: { type: string, format: uuid }
+            cleared: { type: boolean, description: False when the account had no address to clear }
+            recovery_email_verified: { type: boolean, description: Always false afterwards }
     PasswordChangeInput:
       type: object
       additionalProperties: false
