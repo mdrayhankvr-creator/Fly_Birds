@@ -25,6 +25,19 @@ type ValidationError struct{ Issues []Issue }
 
 func (e *ValidationError) Error() string { return fmt.Sprintf("%d blueprint issues", len(e.Issues)) }
 
+// InvalidReason is an ErrInvalid that names the one thing to put right. The
+// API sends the reason instead of a generic refusal, so the administrator
+// reads what to fix rather than "invalid blueprint input".
+type InvalidReason struct{ Reason string }
+
+func (e *InvalidReason) Error() string { return ErrInvalid.Error() + ": " + e.Reason }
+func (e *InvalidReason) Unwrap() error { return ErrInvalid }
+
+// invalidBecause refuses a request and says why.
+func invalidBecause(format string, args ...any) error {
+	return &InvalidReason{Reason: fmt.Sprintf(format, args...)}
+}
+
 // Repository stores terms, blueprints, versions and subject choices.
 type Repository struct{ db *gorm.DB }
 

@@ -119,8 +119,12 @@ try {
     await b.shot(`dashboard-${who}`, false)
     for (const path of spec.denied) {
       await b.go(path)
-      const denied = await b.waitFor(`/permission|অনুমতি|module is switched off|switched off/i.test(document.querySelector('main').innerText)`, 8000)
-      check(`${who}: ${path} refused in the UI`, denied)
+      // The page's own code is fetched and rendered after the document is
+      // complete, so wait until the page says something before reading it;
+      // eight seconds was not always enough on a busy machine.
+      await b.waitFor(`!!document.querySelector('main') && document.querySelector('main').innerText.trim().length > 20 && !document.querySelector('main .animate-pulse')`, 20000)
+      const denied = await b.waitFor(`/permission|অনুমতি|module is switched off|switched off/i.test(document.querySelector('main')?.innerText ?? '')`, 20000)
+      check(`${who}: ${path} refused in the UI`, denied, await b.evaluate(`(document.querySelector('main')?.innerText ?? '').slice(0, 80)`))
     }
     // Dashboard figures come from the API.
     if (who === 'admin') {
@@ -156,7 +160,9 @@ try {
     }
     if (who === 'guardian') {
       await b.go('/dashboard'); await waitDash()
-      check('guardian: told to use the student account', /student account/.test(await b.text()))
+      // The notice replaces the dashboard once the account's role is known,
+      // which can be a render after the greeting appears.
+      check('guardian: told to use the student account', await b.waitFor(`/student account/.test(document.body.innerText)`, 15000), (await b.text()).slice(0, 120))
       check('guardian: no separate guardian dashboard', await b.evaluate(`!document.querySelector('main [role=radiogroup]') && ![...document.querySelectorAll('main a')].some(a => (a.getAttribute('href') || '').startsWith('/guardian/'))`))
       check('guardian: no notification bell', await b.evaluate(`!document.querySelector('header a[href="/notifications"]')`))
       await b.go('/guardian/children')

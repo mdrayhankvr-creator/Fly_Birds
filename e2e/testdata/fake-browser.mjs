@@ -9,6 +9,8 @@
 //   hang              never become ready
 //   drop:<n>          close the DevTools socket after answering n commands
 //   drop-on:<method>  close the DevTools socket when that command arrives
+//   silent-on:<method> take that command and never answer it, like a page
+//                     whose renderer has stopped responding
 //   fail-once:<file>  crash if <file> is missing (creating it), else start
 //   login-context     the first two app-origin probes see a transient document
 import { createHash } from 'node:crypto'
@@ -56,6 +58,7 @@ function start() {
         if (frame.opcode !== 1) continue
         const { id, method, params } = JSON.parse(frame.text)
         if ((mode === 'drop' && answered === Number(value)) || (mode === 'drop-on' && method === value)) return socket.destroy()
+        if (mode === 'silent-on' && method === value) continue
         let result = method === 'Runtime.evaluate' ? { result: { value: 2 } } : {}
         if (mode === 'login-context' && method === 'Runtime.evaluate') {
           const expression = params.expression

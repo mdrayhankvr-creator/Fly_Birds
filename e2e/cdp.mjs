@@ -98,7 +98,7 @@ async function stopBrowser(state) {
 async function connect(state, base, shots, timeoutMs) {
   const ws = await openTarget(state, timeoutMs).catch(async error => { await stopBrowser(state); throw error })
   let seq = 0, closed = null
-  const pending = new Map(), errors = [], consoleErrors = [], networkErrors = []
+  const pending = new Map(), errors = [], consoleErrors = [], networkErrors = [], dialogs = []
   // Fail outstanding and later commands instead of hanging if the browser goes away.
   const disconnect = reason => {
     if (closed) return
@@ -120,10 +120,34 @@ async function connect(state, base, shots, timeoutMs) {
     if (msg.method === 'Network.responseReceived' && msg.params.response.status >= 400) {
       networkErrors.push({ status: msg.params.response.status, url: msg.params.response.url })
     }
+    // A native confirm(), or the prompt a page raises over unsaved work,
+    // freezes the renderer until somebody answers it, and every later
+    // command with it. No suite wants one, so let it through and keep what
+    // it said for a test to read.
+    if (msg.method === 'Page.javascriptDialogOpening') {
+      dialogs.push(msg.params.message)
+      send('Page.handleJavaScriptDialog', { accept: true }).catch(() => null)
+    }
   })
+  // A renderer that has stopped answering (it happens on a machine short of
+  // memory) never replies to a DevTools command, and nothing in the protocol
+  // says so. Without a deadline the run waits for that one page for ever, so
+  // every command gives up after E2E_CDP_TIMEOUT_MS and the caller sees a
+  // failed step with the reason instead of a suite that never ends.
+  const commandTimeout = positive(process.env.E2E_CDP_TIMEOUT_MS, 45000)
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     if (closed) return reject(closed)
-    const id = ++seq; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params }))
+    const id = ++seq
+    const timer = setTimeout(() => {
+      if (!pending.has(id)) return
+      pending.delete(id)
+      reject(new Error(`the page stopped responding: ${method} gave no answer within ${commandTimeout} ms${detail(state)}`))
+    }, commandTimeout)
+    pending.set(id, {
+      resolve: value => { clearTimeout(timer); resolve(value) },
+      reject: error => { clearTimeout(timer); reject(error) },
+    })
+    ws.send(JSON.stringify({ id, method, params }))
   })
   try {
     await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('Network.enable')
@@ -134,7 +158,7 @@ async function connect(state, base, shots, timeoutMs) {
     throw error
   }
   const b = {
-    errors, consoleErrors, networkErrors, send,
+    errors, consoleErrors, networkErrors, dialogs, send,
     browserPid: state.child.pid, profileDir: state.profile,
     async evaluate(expression) {
       const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
@@ -143,7 +167,11 @@ async function connect(state, base, shots, timeoutMs) {
     },
     async waitFor(expr, timeout = 12000) {
       const end = Date.now() + timeout
-      while (Date.now() < end) { try { if (await b.evaluate(`!!(${expr})`)) return true } catch { /* loading */ } await sleep(150) }
+      while (Date.now() < end) {
+        try { if (await b.evaluate(`!!(${expr})`)) return true }
+        catch (error) { if (/stopped responding|connection closed/.test(error.message)) throw error /* anything else: still loading */ }
+        await sleep(150)
+      }
       return false
     },
     async go(path) { await send('Page.navigate', { url: base + path }); await sleep(350); await b.waitFor('document.readyState === "complete"') },
