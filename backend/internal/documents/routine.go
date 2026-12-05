@@ -214,8 +214,13 @@ func (l lang) routineData(in RoutineDoc, school schoolData) routineData {
 		sub = append(sub, l.num(in.Session))
 	}
 	sub = append(sub, fmt.Sprintf(l.r("version"), l.int(in.Version)))
+	// Notes and Footer start as empty lists, never nil: the template asks
+	// them for their length, and a JSON null is not a list, so a routine
+	// with no holidays, no instructions and no amendment reason would fail
+	// to render at all.
 	out := routineData{Title: title + " — " + in.Term, Lang: string(l), Kind: in.Kind, Heading: title, Subtitle: strings.Join(sub, " · "), School: school,
-		Provisional: in.Status != "published", Labels: map[string]string{"page": l.r("page"), "provisional": l.r("draft")}, Landscape: in.Kind == "invigilation"}
+		Provisional: in.Status != "published", Labels: map[string]string{"page": l.r("page"), "provisional": l.r("draft")}, Landscape: in.Kind == "invigilation",
+		Pages: []routineTable{}, Footer: []string{}, Notes: []string{}}
 	if in.Status == "superseded" {
 		out.Labels["provisional"] = l.r("superseded")
 	}
