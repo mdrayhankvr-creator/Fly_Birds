@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { Icon } from '../components/icons'
 import { StateScreen } from '../components/StateScreen'
 import { InfoRow, PageHeader, SectionCard, ui } from './attendanceUi'
+import { RecoveryEmailCard } from './RecoveryEmailCard'
 
 export function AccountPage({ permissions }: { permissions?: string[] }) {
   const { t } = useTranslation()
@@ -55,7 +56,13 @@ export function AccountPage({ permissions }: { permissions?: string[] }) {
         {permissions?.includes('auth:password_change_self')
           ? <PasswordChangeForm />
           : <p className="flex gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900"><Icon name="lock" className="mt-0.5 h-5 w-5 shrink-0" />{t('uxPasswordHelp')}</p>}
-        <p className="mt-4 text-sm leading-6 text-slate-600">{t('uxSignOutHint')}</p>
+        {/* The recovery email sits under the password, because it is what
+            makes a forgotten password the account's own problem to fix
+            rather than a trip to the school office. It needs the same
+            permission as changing the password: the current password is
+            required either way. */}
+        {permissions?.includes('auth:password_change_self') && <RecoveryEmailCard />}
+        <p className="mt-6 text-sm leading-6 text-slate-600">{t('uxSignOutHint')}</p>
         <button type="button" className={`${ui.secondary} mt-3`} onClick={() => void signOut()}><Icon name="logout" className="h-4 w-4" />{t('signOut')}</button>
       </SectionCard>
     </div>
