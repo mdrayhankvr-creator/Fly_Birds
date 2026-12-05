@@ -47,7 +47,9 @@ func TestPostgresRefreshReuseRevokesSession(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Exec("DELETE FROM users WHERE id IN ?", []string{owner.ID, bystander.ID}).Error })
 
-	clock := time.Now().UTC()
+	// Back-dated so that advancing the clock still issues access tokens with
+	// a past timestamp; a token stamped in the future is refused outright.
+	clock := time.Now().UTC().Add(-5 * time.Minute)
 	service.now = func() time.Time { return clock }
 	first, err := service.Login(ctx, owner.Email, password)
 	if err != nil {
@@ -62,18 +64,22 @@ func TestPostgresRefreshReuseRevokesSession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Two tabs refreshing together: the loser is refused but nothing is revoked.
+	// Two tabs refreshing together, or an answer the browser cancelled: the
+	// pair the session has just rotated away from is honoured once, and the
+	// session carries on with a pair the answer can deliver.
 	clock = clock.Add(RefreshReuseGrace / 2)
-	if _, err := service.Refresh(ctx, first.RefreshToken, first.CSRFToken); !errors.Is(err, ErrInvalidSession) {
-		t.Fatalf("replay within grace: %v", err)
-	}
-	if _, err := service.Authenticate(ctx, second.AccessToken); err != nil {
-		t.Fatalf("grace replay revoked the session: %v", err)
-	}
-	third, err := service.Refresh(ctx, second.RefreshToken, second.CSRFToken)
+	recovered, err := service.Refresh(ctx, first.RefreshToken, first.CSRFToken)
 	if err != nil {
-		t.Fatalf("legitimate refresh after grace replay: %v", err)
+		t.Fatalf("refresh within grace: %v", err)
 	}
+	if _, err := service.Authenticate(ctx, recovered.AccessToken); err != nil {
+		t.Fatalf("the grace answer is unusable: %v", err)
+	}
+	third, err := service.Refresh(ctx, recovered.RefreshToken, recovered.CSRFToken)
+	if err != nil {
+		t.Fatalf("legitimate refresh after the grace answer: %v", err)
+	}
+	_ = second
 
 	// A later replay of any rotated token revokes the whole session.
 	clock = clock.Add(RefreshReuseGrace + time.Second)
@@ -109,7 +115,7 @@ func TestPostgresRefreshReuseRevokesSession(t *testing.T) {
 		t.Fatalf("owner cannot sign in again: %v", err)
 	}
 	var stored int64
-	if err := db.Table("auth_refresh_history h").Joins("JOIN auth_sessions s ON s.id = h.session_id").Where("s.user_id = ?", owner.ID).Count(&stored).Error; err != nil || stored != 2 {
+	if err := db.Table("auth_refresh_history h").Joins("JOIN auth_sessions s ON s.id = h.session_id").Where("s.user_id = ?", owner.ID).Count(&stored).Error; err != nil || stored != 3 {
 		t.Fatalf("rotated token history: %d %v", stored, err)
 	}
 }
