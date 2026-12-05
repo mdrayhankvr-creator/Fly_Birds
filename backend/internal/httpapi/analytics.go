@@ -37,7 +37,7 @@ func analyticsError(c *gin.Context, err error) {
 		failure(c, 403, "forbidden", "permission denied")
 	default:
 		_ = c.Error(err) // logged with the request; never sent to the client
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 

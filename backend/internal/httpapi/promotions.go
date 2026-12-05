@@ -48,7 +48,7 @@ func promotionError(c *gin.Context, err error) {
 	case errors.Is(err, promotion.ErrConflict):
 		failure(c, 409, "promotion_conflict", "a student changed while applying, or a roll number is taken")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 

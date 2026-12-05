@@ -43,7 +43,7 @@ func documentError(c *gin.Context, err error) {
 	case errors.Is(err, documents.ErrUnavailable):
 		failure(c, 503, "documents_unavailable", "the document renderer is not available")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 
@@ -140,7 +140,7 @@ func verifyResult(h *documentHandler, schoolService *school.Service) gin.Handler
 			return
 		}
 		if err != nil {
-			failure(c, 500, "internal_error", "internal server error")
+			serverError(c, err)
 			return
 		}
 		success(c, 200, v)

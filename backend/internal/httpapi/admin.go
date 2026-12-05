@@ -42,7 +42,7 @@ func adminError(c *gin.Context, err error) {
 	case errors.Is(err, admin.ErrBusy):
 		failure(c, 409, "backup_running", "another backup is already running")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 

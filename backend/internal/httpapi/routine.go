@@ -29,7 +29,7 @@ func routineError(c *gin.Context, err error) {
 	case errors.Is(err, routine.ErrForbidden):
 		failure(c, 403, "forbidden", "routine access denied")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 func routineUser(c *gin.Context) auth.User { return c.MustGet("auth_user").(auth.User) }

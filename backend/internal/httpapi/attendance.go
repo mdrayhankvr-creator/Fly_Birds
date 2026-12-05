@@ -62,7 +62,7 @@ func attendanceError(c *gin.Context, err error) {
 	case errors.Is(err, attendance.ErrForbidden):
 		failure(c, 403, "forbidden", "permission denied")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 func attendanceActor(c *gin.Context) string { return c.MustGet("auth_user").(auth.User).ID }
