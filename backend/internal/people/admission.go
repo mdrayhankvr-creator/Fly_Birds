@@ -470,8 +470,14 @@ func (r *GormRepository) AdmissionDefaults(ctx context.Context, a Actor, section
 			return AdmissionDefaults{}, err
 		}
 	}
+	// A bulk admission writes every row in one transaction, so the newest
+	// students share a created_at to the microsecond. Breaking that tie on the
+	// random id made "the most recent numbers" an arbitrary five of the batch,
+	// and the counter then suggested a number or nothing depending on which
+	// five came back. The highest number of the latest batch is both stable
+	// and what the office would call the last one issued.
 	var recent []string
-	if err := db.Table("students").Order("created_at DESC, id DESC").Limit(5).Pluck("admission_no", &recent).Error; err != nil {
+	if err := db.Table("students").Order("created_at DESC, admission_no DESC").Limit(5).Pluck("admission_no", &recent).Error; err != nil {
 		return AdmissionDefaults{}, err
 	}
 	var existing []string
