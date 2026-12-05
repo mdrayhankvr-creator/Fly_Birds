@@ -55,9 +55,13 @@ var (
 // Its nullable joining date and TEST marker do not seed or keep staff rows.
 // Migration 1817 adds Religion Education options and versioned cohort lesson,
 // roster and attendance tables. They are unseeded school-life data to empty.
-const resetReviewedSchemaVersion = 1817
-const resetReviewedMigrationCount = 61
-const resetReviewedTableCount = 122
+// Migration 1818 adds recovery_email_verifications and two recovery_email
+// columns on users. The table is empty after a fresh migration and every row
+// in it belongs to an account, so a school reset empties it with the accounts;
+// the columns go with the user rows they sit on.
+const resetReviewedSchemaVersion = 1818
+const resetReviewedMigrationCount = 62
+const resetReviewedTableCount = 123
 
 // Student setup migration 1765 adds one unseeded retry table. A school reset
 // must empty it with students and accounts. Keep this delta separate so the
@@ -202,7 +206,11 @@ func PlanReset(ctx context.Context, db *gorm.DB, schoolEN string, anySchool bool
 	if err := db.WithContext(ctx).Raw("SELECT count(*) FROM schema_migrations WHERE version = 1817").Row().Scan(&religionChoiceMigration); err != nil {
 		return plan, err
 	}
-	if version != resetReviewedSchemaVersion || migrations != resetReviewedMigrationCount+studentSetupReviewedDelta || studentSetupMigration != 1 || fourthSubjectMigration != 1 || routinePlannerMigration != 1 || teacherSetupMigration != 1 || religionChoiceMigration != 1 {
+	var recoveryEmailMigration int
+	if err := db.WithContext(ctx).Raw("SELECT count(*) FROM schema_migrations WHERE version = 1818").Row().Scan(&recoveryEmailMigration); err != nil {
+		return plan, err
+	}
+	if version != resetReviewedSchemaVersion || migrations != resetReviewedMigrationCount+studentSetupReviewedDelta || studentSetupMigration != 1 || fourthSubjectMigration != 1 || routinePlannerMigration != 1 || teacherSetupMigration != 1 || religionChoiceMigration != 1 || recoveryEmailMigration != 1 {
 		return plan, fmt.Errorf("%w: reviewed %d migrations through %d; database has %d through %d", ErrResetSchemaUnreviewed,
 			resetReviewedMigrationCount+studentSetupReviewedDelta, resetReviewedSchemaVersion, migrations, version)
 	}
@@ -226,6 +234,7 @@ func PlanReset(ctx context.Context, db *gorm.DB, schoolEN string, anySchool bool
 	cohortMemberTable := false
 	cohortAttendanceTable := false
 	religionRequestTable := false
+	recoveryEmailTable := false
 	for _, name := range tables {
 		switch name {
 		case "student_setup_runs":
@@ -246,10 +255,12 @@ func PlanReset(ctx context.Context, db *gorm.DB, schoolEN string, anySchool bool
 			cohortAttendanceTable = true
 		case "student_religion_choice_requests":
 			religionRequestTable = true
+		case "recovery_email_verifications":
+			recoveryEmailTable = true
 		}
 	}
-	if len(tables) != resetReviewedTableCount+studentSetupReviewedDelta || !studentSetupTable || !fourthSubjectTable || !routinePlannerTable || !teacherSetupTable || !religionChoiceTable || !cohortLessonTable || !cohortMemberTable || !cohortAttendanceTable || !religionRequestTable {
-		return plan, fmt.Errorf("%w: reviewed %d tables including Religion Education and cohort lesson tables; database has %d", ErrResetSchemaUnreviewed, resetReviewedTableCount+studentSetupReviewedDelta, len(tables))
+	if len(tables) != resetReviewedTableCount+studentSetupReviewedDelta || !studentSetupTable || !fourthSubjectTable || !routinePlannerTable || !teacherSetupTable || !religionChoiceTable || !cohortLessonTable || !cohortMemberTable || !cohortAttendanceTable || !religionRequestTable || !recoveryEmailTable {
+		return plan, fmt.Errorf("%w: reviewed %d tables including Religion Education, cohort lesson and recovery email tables; database has %d", ErrResetSchemaUnreviewed, resetReviewedTableCount+studentSetupReviewedDelta, len(tables))
 	}
 	keep := resetKeepSet()
 	for _, name := range tables {

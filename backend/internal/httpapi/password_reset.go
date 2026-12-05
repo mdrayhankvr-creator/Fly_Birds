@@ -39,13 +39,28 @@ func resetLanguage(raw string) string {
 }
 
 type forgotPasswordRequest struct {
+	// Identifier is what was typed: an email address, a Bangladeshi mobile
+	// number or a student's sign-in ID.
+	Identifier string `json:"identifier"`
+	// Email is the field this form had when it only took an address. It is
+	// still read so that a page cached from an older release keeps working.
 	Email    string `json:"email"`
 	Language string `json:"language"`
+}
+
+// identifier is what the form meant, whichever field it used.
+func (r forgotPasswordRequest) identifier() string {
+	if strings.TrimSpace(r.Identifier) != "" {
+		return r.Identifier
+	}
+	return r.Email
 }
 
 type resetPasswordRequest struct {
 	Token       string `json:"token"`
 	NewPassword string `json:"new_password"`
+	// Language picks the language of the "your password was changed" notice.
+	Language string `json:"language"`
 }
 
 // forgotPasswordAvailable godoc
@@ -60,7 +75,7 @@ func (h *authHandler) forgotPasswordAvailable(c *gin.Context) {
 
 // forgotPassword godoc
 // @Summary Email a password reset link
-// @Description Answers the same way whether or not the address has an account, so it cannot be used to find out who has one. The link works once and expires. Too many requests for one address answer 429.
+// @Description Takes an email address, a phone number or a Student ID. Answers the same way whether or not it has an account, so it cannot be used to find out who has one. A link only goes to an address the account has verified, or to the address it signs in with. One phone number shared by siblings sends each account its own link, to its own address. The link works once and expires. Too many requests for one identifier answer 429.
 // @Tags authentication
 // @Accept json
 // @Produce json
@@ -73,13 +88,14 @@ func (h *authHandler) forgotPassword(c *gin.Context) {
 	if !decodeSchoolJSON(c, 4*1024, &request) {
 		return
 	}
-	if len(request.Email) > 254 {
-		// Too long to be an address; answer as for any other address that
-		// has no account.
+	identifier := request.identifier()
+	if len(identifier) > 254 {
+		// Too long to be any of the three; answer as for any other
+		// identifier that has no account.
 		success(c, http.StatusAccepted, gin.H{"sent": true})
 		return
 	}
-	err := h.service.RequestPasswordReset(c.Request.Context(), request.Email, resetClientIP(c), resetLanguage(request.Language))
+	err := h.service.RequestPasswordReset(c.Request.Context(), identifier, resetClientIP(c), resetLanguage(request.Language))
 	switch {
 	case err == nil:
 		// Deliberately the same answer for a known and an unknown address.
@@ -132,7 +148,7 @@ func (h *authHandler) resetPassword(c *gin.Context) {
 	if !decodeSchoolJSON(c, 4*1024, &request) {
 		return
 	}
-	_, revoked, err := h.service.CompletePasswordReset(c.Request.Context(), request.Token, request.NewPassword)
+	_, revoked, err := h.service.CompletePasswordReset(c.Request.Context(), request.Token, request.NewPassword, resetLanguage(request.Language))
 	switch {
 	case err == nil:
 		success(c, http.StatusOK, gin.H{"sessions_revoked": revoked})

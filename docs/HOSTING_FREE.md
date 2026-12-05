@@ -19,7 +19,7 @@ Nobody can create these for you. Have them ready before you start.
 | 1 | A cloud account with a free tier | [Oracle Cloud](https://www.oracle.com/cloud/free/) (recommended), or Google Cloud | Free; Oracle asks for a card to verify identity and does not charge for Always Free resources |
 | 2 | An SSH key pair | Made on your laptop (section 3) | Free |
 | 3 | A free subdomain, **or** your own domain | [DuckDNS](https://www.duckdns.org) for free, or your registrar | Free / the domain's price |
-| 4 | An email provider account for the "forgot password" link | [Brevo](https://www.brevo.com) free plan, 300 emails a day | Free; optional |
+| 4 | An email account for the "forgot password" link | A Gmail account the school controls, plus an App Password (section 9.1); or [Brevo](https://www.brevo.com), 300 emails a day | Free; optional |
 | 5 | Values you choose: the school code, the school's domain, an address for certificate notices | — | — |
 
 Oracle's Always Free ARM machine (**VM.Standard.A1.Flex**, up to 4 cores and 24 GB) is the one to pick: it is well above what one school needs, it does not expire after 12 months, and every image in this stack is built for ARM. If ARM capacity is unavailable in your region, an Always Free **VM.Standard.E2.1.Micro** (1 core, 1 GB) also runs a small school, but give it 2 GB of swap and expect image builds to be slow.
@@ -222,10 +222,50 @@ It asks for a password without echoing it. Do **not** run `seed-demo` on a real 
 
 ## 9. "Forgot password" email (optional)
 
-Without this, the sign-in page keeps telling people to ask the school office, and an administrator resets passwords from **Admin → Users**. That is a perfectly good arrangement for a small school. With it, staff recover their own accounts.
+Without this, the sign-in page keeps telling people to ask the school office, and an administrator resets passwords from **Admin → Users**. That is a perfectly good arrangement for a small school. With it, anyone with a confirmed email address recovers their own account — including students, who add a family Gmail address themselves under **My account** and confirm it once.
 
-1. Create a free [Brevo](https://www.brevo.com) account and open **SMTP & API → SMTP**. It gives you a login (your email) and an **SMTP key**.
-2. Add to `deploy/greenvalley.env`:
+For a small school, the simplest relay is a Gmail account the school already has. Section 9.1 is that. If you later outgrow Gmail's daily limit, section 9.2 is the same thing through Brevo, and nothing but the `SMTP_` lines changes.
+
+### 9.1 Gmail (the simplest for one school)
+
+You need a Gmail or Google Workspace account the school controls — `greenvalley.school@gmail.com`, not a teacher's personal address, because whoever holds it holds the school's sender.
+
+1. Sign in to that Google account and turn on **2-Step Verification** ([myaccount.google.com/security](https://myaccount.google.com/security)). Google will not issue an App Password without it.
+2. Still in **Security**, open **App passwords** ([myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)). Name it `Fly_Birds` and create it. Google shows a 16-character password **once**: copy it now. It is shown as four groups of four; the spaces are not part of it.
+3. Add these lines to `deploy/greenvalley.env`, replacing the placeholders, and keep the file private — it holds a password, not a setting:
+
+   ```sh
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_SECURITY=starttls
+   SMTP_USERNAME=greenvalley.school@gmail.com
+   SMTP_PASSWORD=<the 16-character App Password, no spaces>
+   SMTP_FROM=greenvalley.school@gmail.com
+   SMTP_FROM_NAME=Green Valley School
+   ```
+
+   `SMTP_FROM` must be the Gmail address itself, or an alias Google has verified for it. Gmail rewrites or refuses anything else, so a message "from" `noreply@greenvalley.edu.bd` through a Gmail relay either arrives looking wrong or does not arrive.
+
+4. Restart the backend and check the log says it is on:
+
+   ```sh
+   docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compose.prod.yaml up -d
+   docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compose.prod.yaml logs backend | grep -i "password reset email"
+   ```
+
+5. On the sign-in page, **Forgot your password?** now appears. Ask for a link with a real staff address and check the message arrives.
+
+What to know about Gmail specifically:
+
+- **Daily sending limits.** A free Gmail account sends roughly **500 messages a day** (Google Workspace, about **2,000**), counted over a rolling 24 hours, and Google does not publish an exact figure. Over the limit, sending is blocked for about a day and the log shows the relay's refusal. A school of a few hundred families sends a handful of these a week, so this is headroom rather than a ceiling — but it is why Gmail is not the relay for a notice to every parent.
+- **An App Password is a password.** It bypasses 2-Step Verification for that one use. Keep `deploy/greenvalley.env` out of Git (it already is) and off shared drives. To retire one, delete it under **App passwords**; sending stops at once, so put the new one in place first.
+- **"Less secure app access" is gone.** The account's ordinary Google password will not work, only an App Password. If Google has disabled App Passwords for the account, as some Workspace policies do, use section 9.2 instead.
+- **Mail from Gmail usually lands in the inbox**, because the sending domain is `gmail.com` and already has SPF and DKIM. That is the one real advantage over a brand-new domain of your own.
+
+### 9.2 Brevo (when Gmail's limit is too low)
+
+1. Create a free [Brevo](https://www.brevo.com) account and open **SMTP & API → SMTP**. It gives you a login (your email) and an **SMTP key**. The free plan sends 300 emails a day.
+2. Replace the `SMTP_` lines from 9.1 with these; everything else is the same:
 
    ```sh
    SMTP_HOST=smtp-relay.brevo.com
@@ -237,22 +277,20 @@ Without this, the sign-in page keeps telling people to ask the school office, an
    SMTP_FROM_NAME=Green Valley School
    ```
 
-3. Restart the backend and check the log says it is on:
+3. Restart the backend and check the log, as in 9.1.
 
-   ```sh
-   docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compose.prod.yaml up -d
-   docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compose.prod.yaml logs backend | grep -i "password reset email"
-   ```
+With Brevo you can send **from the school's own domain**, which looks right to a parent. The cost is that mail from a brand-new sender often lands in spam until the domain has **SPF** and **DKIM** records; Brevo's console gives you both, and you add them at your registrar. Until then, tell people to check the spam folder.
 
-4. On the sign-in page, **Forgot your password?** now appears. Ask for a link with a real staff address and check the message arrives.
-
-Notes worth knowing before you promise it to a school:
+### 9.3 Notes worth knowing before you promise it to a school
 
 - `PUBLIC_BASE_URL` is required once `SMTP_HOST` is set; the backend refuses to start without it, because the emailed link needs an address.
-- Mail from a brand-new sender often lands in spam until the domain has **SPF** and **DKIM** records. Brevo's console gives you both; add them at your registrar. Until then, tell people to check the spam folder.
-- A link works **once** and expires after an hour. One address may ask for three links an hour; the web server limits how often any one client may ask.
-- The page answers the same whether or not the address has an account, so it cannot be used to find out who has one.
-- Students who sign in with a Student ID or a phone number have no email address on file, so this is for staff and for families who gave an address. The office still resets those.
+- **"Forgot password" takes an email address, a phone number or a Student ID.** The link goes to the account's confirmed email address — nowhere else, and never to the identifier that was typed.
+- **An unconfirmed address receives nothing.** This is the usual reason a link never arrives, and it is deliberate: an address nobody has proved they read is a way to lose an account, not a way to recover one. The account's own **My account** page shows whether its address is confirmed, and so does the user record under **Admin → Users**, where the office can clear a wrong one.
+- A reset link works **once** and expires after an hour. A confirmation link for a new address works once and expires after **30 minutes**, and that message also carries a 6-digit code for a mail client that swallows links. One identifier may ask for three reset links an hour; one account may ask for five confirmation emails an hour; the web server limits how often any one client may ask.
+- The page answers the same whether or not there is an account, so it cannot be used to find out who has one.
+- **Siblings sharing one phone number.** Asking by that number sends each child's account its own link, to that child's own confirmed address. Two children may confirm the same family mailbox, and then that mailbox receives two links, one per child, each naming the child it belongs to. No child's link ever goes to an address only a sibling confirmed.
+- After a successful reset, every device signed in to that account is signed out and the mailbox is told the password changed. That notice is the only warning the owner of a stolen account gets, so it is worth telling people not to ignore it.
+- Students who have added no email address still depend on the office, as before. The office resets the password and hands over the slip, and the student can then add an address under **My account** so that the next time is their own to fix.
 
 ---
 
@@ -421,7 +459,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now flybirds.service
 | Sign-in accepts the password then returns to sign-in | You are on `http://`. Secure cookies need HTTPS (section 7) |
 | `readyz` answers 503 | `docker compose ... logs db backend`; usually the database is still starting |
 | A marksheet says "The document could not be prepared" | `docker compose ... logs backend`; run `flybirds-check`, which compiles a test page |
-| No reset email arrives | `docker compose ... logs backend | grep -i "password reset email"`; then SPF/DKIM and the spam folder (section 9) |
+| No reset email arrives | First: does the account have a **confirmed** email address (**Admin → Users**)? An unconfirmed one receives nothing. Then `docker compose ... logs backend | grep -i "password reset email"`, Gmail's daily limit, SPF/DKIM, and the spam folder (section 9) |
 | The disk is filling up | `flybirds-check`, then `docker builder prune -f`; check `BACKUP_RETENTION` and the host copies in `/opt/flybirds/backups` |
 
 ---
@@ -440,7 +478,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now flybirds.service
 | ১ | ফ্রি টিয়ার আছে এমন একটি ক্লাউড অ্যাকাউন্ট | [Oracle Cloud](https://www.oracle.com/cloud/free/) (পরামর্শ), বা Google Cloud | ফ্রি; Oracle পরিচয় যাচাইয়ের জন্য কার্ড চায়, কিন্তু Always Free সম্পদের জন্য টাকা কাটে না |
 | ২ | একটি SSH কী জোড়া | নিজের ল্যাপটপে তৈরি (৩ নম্বর অংশ) | ফ্রি |
 | ৩ | একটি ফ্রি সাবডোমেইন, **অথবা** নিজের ডোমেইন | ফ্রির জন্য [DuckDNS](https://www.duckdns.org), নয়তো আপনার রেজিস্ট্রার | ফ্রি / ডোমেইনের দাম |
-| ৪ | "পাসওয়ার্ড ভুলে গেছেন" ইমেইলের জন্য একটি প্রোভাইডার অ্যাকাউন্ট | [Brevo](https://www.brevo.com) ফ্রি প্ল্যান, দিনে ৩০০ ইমেইল | ফ্রি; বাধ্যতামূলক নয় |
+| ৪ | "পাসওয়ার্ড ভুলে গেছেন" ইমেইলের জন্য একটি ইমেইল অ্যাকাউন্ট | স্কুলের নিয়ন্ত্রণে একটি Gmail অ্যাকাউন্ট ও App Password (৯.১ অংশ); বা [Brevo](https://www.brevo.com), দিনে ৩০০ ইমেইল | ফ্রি; বাধ্যতামূলক নয় |
 | ৫ | আপনার পছন্দের মান: স্কুলের কোড, স্কুলের ডোমেইন, সার্টিফিকেটের নোটিশের জন্য একটি ইমেইল | — | — |
 
 Oracle-এর Always Free ARM মেশিন (**VM.Standard.A1.Flex**, সর্বোচ্চ ৪ কোর ও ২৪ GB) বেছে নিন: একটি স্কুলের যা দরকার তার চেয়ে অনেক বেশি, ১২ মাস পরে শেষ হয়ে যায় না, এবং এই স্ট্যাকের সব ইমেজ ARM-এর জন্যও তৈরি আছে। আপনার অঞ্চলে ARM না পাওয়া গেলে Always Free **VM.Standard.E2.1.Micro** (১ কোর, ১ GB)-তেও ছোট স্কুল চলে, তবে ২ GB swap দিন এবং ইমেজ বিল্ড ধীর হবে ধরে নিন।
@@ -575,20 +613,75 @@ docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compos
 
 ## ৯. "পাসওয়ার্ড ভুলে গেছেন" ইমেইল (বাধ্যতামূলক নয়)
 
-এটি না করলে সাইন ইন পাতা আগের মতোই স্কুল অফিসে যোগাযোগ করতে বলবে, এবং প্রশাসক **Admin → Users** থেকে পাসওয়ার্ড বদলে দেবেন। ছোট স্কুলের জন্য এটিই যথেষ্ট। করলে শিক্ষক-কর্মচারীরা নিজেরাই অ্যাকাউন্ট ফিরে পাবেন।
+এটি না করলে সাইন ইন পাতা আগের মতোই স্কুল অফিসে যোগাযোগ করতে বলবে, এবং প্রশাসক **Admin → Users** থেকে পাসওয়ার্ড বদলে দেবেন। ছোট স্কুলের জন্য এটিই যথেষ্ট। করলে যার অ্যাকাউন্টে নিশ্চিত করা ইমেইল আছে সে নিজেই অ্যাকাউন্ট ফিরে পাবে — শিক্ষার্থীরাও, যারা **আমার অ্যাকাউন্ট**-এ পরিবারের একটি জিমেইল ঠিকানা নিজে যোগ করে একবার নিশ্চিত করে নেয়।
 
-১. ফ্রি [Brevo](https://www.brevo.com) অ্যাকাউন্ট খুলে **SMTP & API → SMTP** দেখুন। সেখানে একটি লগইন (আপনার ইমেইল) ও একটি **SMTP key** পাবেন।
-২. `deploy/greenvalley.env`-এ উপরের ৯ নম্বর অংশের সাত লাইন যোগ করুন।
-৩. ব্যাকএন্ড আবার চালু করে লগে দেখে নিন: `logs backend | grep -i "password reset email"`।
-৪. সাইন ইন পাতায় এখন **পাসওয়ার্ড ভুলে গেছেন?** দেখা যাবে। একটি আসল ঠিকানা দিয়ে লিংক চেয়ে দেখুন ইমেইল পৌঁছায় কি না।
+ছোট স্কুলের জন্য সবচেয়ে সহজ রিলে হলো স্কুলের নিজের একটি জিমেইল অ্যাকাউন্ট। ৯.১ অংশ সেটি। পরে জিমেইলের দৈনিক সীমা ছাড়িয়ে গেলে ৯.২ অংশে Brevo আছে; কেবল `SMTP_` লাইনগুলো বদলায়, আর কিছু নয়।
 
-স্কুলকে কথা দেওয়ার আগে যা জানা দরকার:
+### ৯.১ জিমেইল (এক স্কুলের জন্য সবচেয়ে সহজ)
+
+স্কুলের নিয়ন্ত্রণে আছে এমন একটি Gmail বা Google Workspace অ্যাকাউন্ট লাগবে — যেমন `greenvalley.school@gmail.com`, কোনো শিক্ষকের নিজস্ব ঠিকানা নয়; কারণ যে এটি রাখে, সেই স্কুলের প্রেরক।
+
+১. সেই অ্যাকাউন্টে সাইন ইন করে **2-Step Verification** চালু করুন ([myaccount.google.com/security](https://myaccount.google.com/security))। এটি ছাড়া Google অ্যাপ পাসওয়ার্ড দেবে না।
+২. **Security**-তেই **App passwords** খুলুন ([myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords))। নাম দিন `Fly_Birds`, তারপর তৈরি করুন। Google ১৬ অক্ষরের পাসওয়ার্ড **একবারই** দেখাবে; তখনই কপি করে রাখুন। চারটি করে চার অক্ষরে দেখায়; ফাঁকাগুলো পাসওয়ার্ডের অংশ নয়।
+৩. `deploy/greenvalley.env`-এ নিচের লাইনগুলো যোগ করুন, প্লেসহোল্ডার বদলে দিয়ে, আর ফাইলটি প্রাইভেট রাখুন — এতে পাসওয়ার্ড থাকে, নিছক সেটিং নয়:
+
+   ```sh
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_SECURITY=starttls
+   SMTP_USERNAME=greenvalley.school@gmail.com
+   SMTP_PASSWORD=<১৬ অক্ষরের App Password, ফাঁকা ছাড়া>
+   SMTP_FROM=greenvalley.school@gmail.com
+   SMTP_FROM_NAME=Green Valley School
+   ```
+
+   `SMTP_FROM` অবশ্যই ওই জিমেইল ঠিকানা, বা Google-এ যাচাই করা তার কোনো অ্যালাস হতে হবে। অন্য কিছু দিলে জিমেইল সেটি বদলে দেয় বা পাঠায় না।
+
+৪. ব্যাকএন্ড আবার চালু করে লগে দেখে নিন:
+
+   ```sh
+   docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compose.prod.yaml up -d
+   docker compose -p greenvalley --env-file deploy/greenvalley.env -f deploy/compose.prod.yaml logs backend | grep -i "password reset email"
+   ```
+
+৫. সাইন ইন পাতায় এখন **পাসওয়ার্ড ভুলে গেছেন?** দেখা যাবে। একটি আসল ঠিকানা দিয়ে লিংক চেয়ে দেখুন ইমেইল পৌঁছায় কি না।
+
+জিমেইল নিয়ে যা জানা দরকার:
+
+- **দৈনিক সীমা।** ফ্রি জিমেইল অ্যাকাউন্ট দিনে প্রায় **৫০০টি** বার্তা পাঠায় (Google Workspace-এ প্রায় **২,০০০**), হিসাব হয় গত ২৪ ঘণ্টার; Google ঠিক সংখ্যা প্রকাশ করে না। সীমা পেরোলে প্রায় এক দিন পাঠানো বন্ধ থাকে ও লগে রিলের আপত্তি দেখা যায়। কয়েক শত পরিবারের স্কুলে সপ্তাহে কয়েকটি মাত্র এমন ইমেইল যায়, তাই এটি বাধা নয় — তবে এই কারণেই সব অভিভাবককে নোটিশ পাঠানোর রিলে জিমেইল নয়।
+- **App Password একটি পাসওয়ার্ড।** এটি ওই এক কাজের জন্য 2-Step Verification এড়ায়। `deploy/greenvalley.env` Git-এ রাখবেন না (আগেই বাদ দেওয়া আছে) ও শেয়ার ড্রাইভে রাখবেন না। বাতিল করতে **App passwords**-এ গিয়ে মুছে দিন; সঙ্গে সঙ্গে পাঠানো বন্ধ হয়, তাই আগে নতুনটি বসান।
+- **"Less secure app access" আর নেই।** অ্যাকাউন্টের সাধারণ Google পাসওয়ার্ড কাজ করবে না, কেবল App Password। কোনো Workspace নীতিতে App Password বন্ধ থাকলে ৯.২ অংশ ব্যবহার করুন।
+- **জিমেইলের মেইল সাধারণত ইনবক্সে পৌঁছায়**, কারণ প্রেরক ডোমেইন `gmail.com`-এ আগেই SPF ও DKIM আছে। নিজের নতুন ডোমেইনের তুলনায় এটিই আসল সুবিধা।
+
+### ৯.২ Brevo (জিমেইলের সীমা কম পড়লে)
+
+১. ফ্রি [Brevo](https://www.brevo.com) অ্যাকাউন্ট খুলে **SMTP & API → SMTP** দেখুন। সেখানে একটি লগইন (আপনার ইমেইল) ও একটি **SMTP key** পাবেন। ফ্রি প্ল্যানে দিনে ৩০০টি ইমেইল।
+২. ৯.১-এর `SMTP_` লাইনগুলোর জায়গায় এগুলো দিন; আর সব অপরিবর্তিত:
+
+   ```sh
+   SMTP_HOST=smtp-relay.brevo.com
+   SMTP_PORT=587
+   SMTP_SECURITY=starttls
+   SMTP_USERNAME=<Brevo যে লগইন দেখায়>
+   SMTP_PASSWORD=<SMTP key>
+   SMTP_FROM=noreply@greenvalley.edu.bd
+   SMTP_FROM_NAME=Green Valley School
+   ```
+
+৩. ব্যাকএন্ড আবার চালু করে লগ দেখে নিন, ৯.১-এর মতো।
+
+Brevo-তে **স্কুলের নিজের ডোমেইন** থেকে পাঠানো যায়, যা অভিভাবকের কাছে ভালো দেখায়। তবে নতুন প্রেরকের ইমেইল প্রায়ই স্পামে যায়, যতক্ষণ ডোমেইনে **SPF** ও **DKIM** রেকর্ড না থাকে। Brevo কনসোল দুটোই দেয়; রেজিস্ট্রারে বসিয়ে দিন। তার আগে সবাইকে স্পাম ফোল্ডার দেখতে বলুন।
+
+### ৯.৩ স্কুলকে কথা দেওয়ার আগে যা জানা দরকার
 
 - `SMTP_HOST` দিলে `PUBLIC_BASE_URL` দেওয়া বাধ্যতামূলক; না দিলে ব্যাকএন্ড চালু হবে না, কারণ ইমেইলের লিংকের একটি ঠিকানা লাগে।
-- নতুন প্রেরকের ইমেইল প্রায়ই স্পামে যায়, যতক্ষণ ডোমেইনে **SPF** ও **DKIM** রেকর্ড না থাকে। Brevo কনসোল দুটোই দেয়; রেজিস্ট্রারে বসিয়ে দিন। তার আগে সবাইকে স্পাম ফোল্ডার দেখতে বলুন।
-- একটি লিংক **একবারই** কাজ করে এবং এক ঘণ্টা পরে অচল হয়। এক ঠিকানা ঘণ্টায় তিনটি লিংক চাইতে পারে; এক ক্লায়েন্ট কতবার চাইতে পারে তা ওয়েব সার্ভার সীমিত করে।
-- ঠিকানাটির অ্যাকাউন্ট থাকুক বা না থাকুক পাতা একই উত্তর দেয়, তাই এটি দিয়ে কার অ্যাকাউন্ট আছে জানা যায় না।
-- স্টুডেন্ট আইডি বা মোবাইল নম্বর দিয়ে সাইন ইন করা শিক্ষার্থীদের ইমেইল ঠিকানা নথিতে নেই, তাই এটি শিক্ষক-কর্মচারী ও যেসব পরিবার ঠিকানা দিয়েছে তাদের জন্য। বাকিদের পাসওয়ার্ড অফিসই বদলে দেবে।
+- **"পাসওয়ার্ড ভুলে গেছেন" ইমেইল ঠিকানা, মোবাইল নম্বর বা স্টুডেন্ট আইডি নেয়।** লিংক যায় অ্যাকাউন্টের নিশ্চিত করা ইমেইল ঠিকানায় — অন্য কোনোখানে নয়, আর যা লেখা হলো সেখানেও নয়।
+- **নিশ্চিত না হওয়া ঠিকানায় কিছু পাঠানো হয় না।** লিংক না পৌঁছানোর সাধারণ কারণ এটিই, আর এটি ইচ্ছাকৃত: কেউ পড়ে তা প্রমাণ হয়নি এমন ঠিকানা অ্যাকাউন্ট হারানোর পথ, ফিরে পাওয়ার নয়। অ্যাকাউন্টের **আমার অ্যাকাউন্ট** পাতায় দেখা যায় ঠিকানাটি নিশ্চিত কি না, এবং **Admin → Users**-এ ব্যবহারকারীর রেকর্ডেও; সেখান থেকে অফিস ভুল ঠিকানা মুছে দিতে পারে।
+- রিসেট লিংক **একবারই** কাজ করে, এক ঘণ্টা পরে অচল। নতুন ঠিকানা নিশ্চিত করার লিংকও একবারই কাজ করে, **৩০ মিনিট** পরে অচল; লিংক খেয়ে নেয় এমন মেইল ক্লায়েন্টের জন্য বার্তায় ৬ অঙ্কের একটি কোডও থাকে। এক পরিচয় ঘণ্টায় তিনটি রিসেট লিংক, এক অ্যাকাউন্ট ঘণ্টায় পাঁচটি নিশ্চিতকরণ ইমেইল চাইতে পারে; এক ক্লায়েন্ট কতবার চাইতে পারে তা ওয়েব সার্ভার সীমিত করে।
+- অ্যাকাউন্ট থাকুক বা না থাকুক পাতা একই উত্তর দেয়, তাই এটি দিয়ে কার অ্যাকাউন্ট আছে জানা যায় না।
+- **এক মোবাইল নম্বরে কয়েক ভাইবোন।** ওই নম্বর দিয়ে চাইলে প্রতিটি সন্তানের অ্যাকাউন্ট নিজের লিংক পায়, নিজের নিশ্চিত করা ঠিকানায়। দুই সন্তান একই পারিবারিক মেইলবক্স নিশ্চিত করলে সেই মেইলবক্সে দুটি লিংক যায় — একজনের জন্য একটি, প্রতিটিতে কার লিংক তা লেখা থাকে। কোনো সন্তানের লিংক কখনও কেবল ভাই বা বোনের নিশ্চিত করা ঠিকানায় যায় না।
+- সফল রিসেটের পর ওই অ্যাকাউন্টে সাইন ইন করা সব ডিভাইস সাইন আউট হয়, আর মেইলবক্সে পাসওয়ার্ড বদলের খবর যায়। অ্যাকাউন্ট চুরি হলে মালিক কেবল এই খবরটিই পান, তাই সবাইকে বলে রাখা ভালো যেন এটি অবহেলা না করেন।
+- যে শিক্ষার্থী কোনো ইমেইল ঠিকানা যোগ করেনি, তার জন্য আগের মতোই অফিস। অফিস পাসওয়ার্ড বদলে স্লিপ দেবে, আর শিক্ষার্থী **আমার অ্যাকাউন্ট**-এ একটি ঠিকানা যোগ করে রাখবে, যাতে পরের বার নিজেই পারে।
 
 ## ১০. প্রতিদিনের ব্যাকআপ, এবং পরীক্ষা করা রিস্টোর
 
@@ -654,5 +747,5 @@ SCHOOL=greenvalley flybirds-check
 | পাসওয়ার্ড নেয়, তারপর আবার সাইন ইন পাতায় ফেরে | আপনি `http://`-তে আছেন। Secure কুকির জন্য HTTPS দরকার (৭ নম্বর অংশ) |
 | `readyz` ৫০৩ বলে | `logs db backend`; সাধারণত ডেটাবেস তখনো চালু হচ্ছে |
 | মার্কশিট বলে "The document could not be prepared" | `logs backend`; `flybirds-check` চালান, এটি একটি পরীক্ষামূলক পাতা বানায় |
-| রিসেট ইমেইল আসে না | `logs backend | grep -i "password reset email"`; তারপর SPF/DKIM ও স্পাম ফোল্ডার (৯ নম্বর অংশ) |
+| রিসেট ইমেইল আসে না | প্রথমে: অ্যাকাউন্টে **নিশ্চিত করা** ইমেইল ঠিকানা আছে কি (**Admin → Users**)? নিশ্চিত না হলে কিছু পাঠানো হয় না। তারপর `logs backend | grep -i "password reset email"`, জিমেইলের দৈনিক সীমা, SPF/DKIM ও স্পাম ফোল্ডার (৯ নম্বর অংশ) |
 | ডিস্ক ভরে যাচ্ছে | `flybirds-check`, তারপর `docker builder prune -f`; `BACKUP_RETENTION` ও `/opt/flybirds/backups`-এর কপিগুলো দেখুন |

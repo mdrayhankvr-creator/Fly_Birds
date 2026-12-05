@@ -60,12 +60,48 @@ type User struct {
 	// LoginPhone is the number this account signs in with, stored as
 	// +8801XXXXXXXXX. Staff numbers are unique; student accounts of one
 	// family may share a guardian's number (migration 1811).
-	LoginPhone *string   `gorm:"column:login_phone" json:"login_phone,omitempty"`
-	CreatedAt  time.Time `json:"-"`
-	UpdatedAt  time.Time `json:"-"`
+	LoginPhone *string `gorm:"column:login_phone" json:"login_phone,omitempty"`
+	// RecoveryEmail is the mailbox the account itself gave for recovering a
+	// forgotten password — typically a family Gmail address, because most
+	// students sign in with a Student ID and have no mailbox of their own
+	// (migration 1818). It is lowercased, and it is worth nothing until
+	// RecoveryEmailVerifiedAt is set: an unverified address never receives a
+	// reset link. It is serialized only to the account itself (/auth/me) and
+	// to an administrator; no public page carries it.
+	RecoveryEmail *string `gorm:"column:recovery_email" json:"recovery_email,omitempty"`
+	// RecoveryEmailVerifiedAt is when a link or code from that mailbox came
+	// back. Nil means "typed in, not proved".
+	RecoveryEmailVerifiedAt *time.Time `gorm:"column:recovery_email_verified_at" json:"-"`
+	CreatedAt               time.Time  `json:"-"`
+	UpdatedAt               time.Time  `json:"-"`
 }
 
 func (User) TableName() string { return "users" }
+
+// RecoveryEmailVerified reports whether the account has a recovery address it
+// has proved it reads. Only such an address may receive a reset link.
+func (u User) RecoveryEmailVerified() bool {
+	return u.RecoveryEmail != nil && *u.RecoveryEmail != "" && u.RecoveryEmailVerifiedAt != nil
+}
+
+// RecoveryAddress is where this account's password mail can be sent, and the
+// empty string when there is nowhere to send it.
+//
+// A verified recovery address comes first, because the account chose it
+// itself and proved it reads it. Failing that, the address the account signs
+// in with is used, as it was before recovery addresses existed: an
+// administrator entered it for a member of staff, so the school vouches for
+// it. A student login's placeholder address is not a mailbox and is never
+// used.
+func (u User) RecoveryAddress() string {
+	if u.RecoveryEmailVerified() {
+		return *u.RecoveryEmail
+	}
+	if u.Email != "" && !IsPlaceholderEmail(u.Email) {
+		return u.Email
+	}
+	return ""
+}
 
 // TemporaryPasswordExpired reports whether the account still has a temporary
 // password and it is past its expiry date.
