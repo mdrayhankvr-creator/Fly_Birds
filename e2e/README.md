@@ -83,6 +83,7 @@ address from a page on such an origin, and audit-logs each sign-in as
 | `E2E_INSECURE_TLS` | unset | `1` accepts a self-signed certificate (local HTTPS only). |
 | `E2E_BROWSER_TIMEOUT_MS` | `30000` | How long one browser start may take to become ready. |
 | `E2E_BROWSER_ATTEMPTS` | `2` | Browser starts to try before the script stops. |
+| `E2E_CDP_TIMEOUT_MS` | `45000` | How long one DevTools command may take to answer. |
 
 ## Browser startup
 
@@ -101,15 +102,27 @@ that browser:
 - **Lost connection.** If the browser exits or its connection drops during a
   run, pending and later commands fail with "browser connection closed"
   instead of hanging.
+- **A page that stops answering.** A renderer can stop answering DevTools
+  with nothing to say about it — it happens on a machine short of memory —
+  and a command that is never answered would hold up the whole run. Every
+  command gives up after `E2E_CDP_TIMEOUT_MS` with "the page stopped
+  responding", and `waitFor` passes that on rather than taking it for a page
+  that is still loading.
+- **Browser dialogs.** A native `confirm()`, or the prompt a page raises over
+  unsaved work, freezes the renderer until somebody answers it. The harness
+  answers such a dialog and keeps what it said in `b.dialogs`, which a test
+  can assert on.
 - **Cleanup.** Only the browser process this run started is stopped (on
   `close()`, on a failed start, or when the script exits), and its profile is
   deleted. `E2E_BROWSER` must point to an existing file; a wrong path is an
   error, not a silent fallback to another browser.
 
 `node --test e2e/cdp.test.mjs` checks this behaviour. Most cases use
-`testdata/fake-browser.mjs`, a stand-in that can start slowly, crash, hang or
-drop its connection; one case starts the real browser three times while
-another program holds the old fixed port.
+`testdata/fake-browser.mjs`, a stand-in that can start slowly, crash, hang,
+drop its connection or take a command and never answer it; the cases that
+need a real browser start one three times while another program holds the old
+fixed port, sign in against a slow disposable server, and let a page raise a
+dialog.
 
 Screenshots and `suite.json` results are written to `e2e/shots/`, which Git
 ignores. Each script exits non-zero when any check fails.

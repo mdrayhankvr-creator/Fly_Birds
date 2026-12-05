@@ -21,9 +21,14 @@ func (h *blueprintHandler) ready(c *gin.Context) bool {
 
 func blueprintError(c *gin.Context, err error) {
 	var invalid *blueprints.ValidationError
+	var reason *blueprints.InvalidReason
 	switch {
 	case errors.As(err, &invalid):
 		c.JSON(422, gin.H{"error": gin.H{"code": "blueprint_invalid", "message": "the blueprint has problems to fix before it can be activated", "issues": invalid.Issues}})
+	// A refusal that names what to put right says so, instead of being
+	// flattened into the generic message below.
+	case errors.As(err, &reason):
+		failure(c, 400, "invalid_request", reason.Reason)
 	case errors.Is(err, blueprints.ErrInvalidInput), errors.Is(err, blueprints.ErrInvalid):
 		failure(c, 400, "invalid_request", "invalid blueprint input")
 	case errors.Is(err, blueprints.ErrNotFound):
