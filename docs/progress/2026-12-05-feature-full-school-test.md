@@ -121,7 +121,8 @@ a bare 429 page.
 - `e2e/full-school.mjs`: 191 of 191 checks on a clean slate.
 - `e2e/suite.mjs` 130/130, `e2e/qa-sweep.mjs` 220 page visits with no
   findings, `e2e/narrow-phones.mjs` 15/15, all on a freshly seeded demo
-  school on the same stack. (A second `suite.mjs` run on the same seed fails
+  school on the same stack, and `node --test e2e/cdp.test.mjs` 12/12 for the
+  harness itself. (A second `suite.mjs` run on the same seed fails
   its attendance block, as it always has: that suite expects a fresh seed.)
 - Go: `go vet` and `go test` for the touched packages — `internal/documents`,
   `internal/blueprints`, `internal/people`, `internal/httpapi`,
