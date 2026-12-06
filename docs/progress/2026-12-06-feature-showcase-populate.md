@@ -97,6 +97,31 @@ changing shared, validated code that every school's routine already goes
 through. The showcase keeps the planner's day and the five periods a day
 ceiling per teacher.
 
+## Two things a whole year in one transaction taught us
+
+**The database keeps rules back until commit.** `student_group_choices` and
+`students` carry `DEFERRABLE INITIALLY DEFERRED` constraint triggers
+(migrations 1814, 1817 and 1701). A rollback never fires them, so a plan
+reported a clean run while the real run refused at `COMMIT`, forty-six
+minutes in, with no step to blame: class nine pupils get a group choice and,
+later in the same transaction, a published result review, and the guard reads
+only the end state. `build` now asks the database to settle its deferred
+checks after **every** step (`SET CONSTRAINTS ALL IMMEDIATE`, then back to
+`DEFERRED`, because the services write a pupil and that pupil's enrolment in
+two statements). The step that wrote the rows answers for them, a plan is
+worth as much as a real run, and the group choices are checked before any
+result exists.
+
+**A per-student test in a loop costs minutes.** Every `TermService` method
+returns the whole version, and loading a version counted the pupils of each
+paper by calling `student_takes_subject` once per pupil and subject — about
+6,600 calls, some twenty seconds, for one load, and the annual step loads it
+about thirty-five times. Most of those answers do not depend on the pupil at
+all, so `term_repository.go` now counts set-based what the rules decide
+class-wide — a required subject no group restricts, and a required group
+subject through the pupil's own group choice — and leaves the function to
+decide only religion, the fourth subject and optionals.
+
 ## The planner fix this needed
 
 `ClassPlannerService.Preview` exempted religion and fourth-subject lessons

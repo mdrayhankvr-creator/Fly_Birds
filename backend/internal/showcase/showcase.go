@@ -352,7 +352,28 @@ func (r *run) build() error {
 		if err := s.fn(); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
+		if err := r.settled(); err != nil {
+			return fmt.Errorf("%s: %w", s.name, err)
+		}
 		r.step(s.name)
 	}
 	return nil
+}
+
+// settled asks the database for the rules it holds back until a transaction
+// commits — the constraint triggers that guard a pupil against an enrolment,
+// and a group choice against a published result.
+//
+// A whole school year is one transaction, so without this the first word of a
+// broken rule would come an hour in, with nothing to say which step broke it,
+// and a plan would never hear it at all: a rollback does not fire a deferred
+// trigger. Checked after every step, the step that wrote the rows answers for
+// them, in a plan as much as in a real run. The checks then go back to being
+// deferred, because the services write a pupil and that pupil's enrolment in
+// two statements and the database is entitled to see only the pair.
+func (r *run) settled() error {
+	if err := r.tx.Exec(`SET CONSTRAINTS ALL IMMEDIATE`).Error; err != nil {
+		return err
+	}
+	return r.tx.Exec(`SET CONSTRAINTS ALL DEFERRED`).Error
 }
