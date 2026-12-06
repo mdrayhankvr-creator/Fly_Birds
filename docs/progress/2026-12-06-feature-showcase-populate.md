@@ -112,6 +112,16 @@ two statements). The step that wrote the rows answers for them, a plan is
 worth as much as a real run, and the group choices are checked before any
 result exists.
 
+**A fresh school has no statistics.** Because the year is one transaction,
+autovacuum sees none of it, so on a school migrated from nothing the planner
+goes on estimating a handful of rows per table and the services' own queries
+choose plans that take minutes. The annual routine step could not finish
+inside twenty-five minutes on a school of ninety-six pupils, while the same
+step took under two on a restored school whose statistics were real. `ANALYZE`
+after each step sees the transaction's own rows, costs a second or two, and is
+rolled back with everything else in a plan: the integration test went from
+timing out at 25 minutes to finishing in 15.
+
 **A per-student test in a loop costs minutes.** Every `TermService` method
 returns the whole version, and loading a version counted the pupils of each
 paper by calling `student_takes_subject` once per pupil and subject — about
