@@ -125,6 +125,7 @@ type Repository interface {
 	ListSalaries(context.Context, string, Query) (Page[Salary], error)
 	AddSalary(context.Context, string, Salary) (Salary, error)
 }
+
 // Photos holds the staff photos waiting for approval. It is nil when the
 // service runs without a database, and then no photo ever waits.
 type Service struct {
