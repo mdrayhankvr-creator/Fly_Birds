@@ -380,13 +380,18 @@ AND (l.teacher_id=? OR lower(l.room)=lower(?) OR EXISTS (
 	if err := s.validateCombined(tx, &p, in, c, sections, subjects, assignments, rooms, unavailable, allowed, counts, used, other); err != nil {
 		return p, err
 	}
-	// Religion Education and fourth-subject lessons are student-specific.
-	// Their class-wide frequency applies to a section only when at least one
-	// current student there actually takes that subject.
+	// Religion Education, fourth-subject and group-restricted lessons are
+	// student-specific. Their class-wide frequency applies to a section only
+	// when at least one current student there actually takes that subject, so
+	// a school that keeps one section per group (9A Science, 9B Business) is
+	// not asked to timetable Physics for its Business section.
 	specialRows := []struct{ ClassID, SubjectID string }{}
 	if err := tx.Raw(`SELECT acs.class_id,acs.subject_id FROM academic_class_subjects acs
+JOIN academic_classes c ON c.id=acs.class_id
 LEFT JOIN class_religion_subjects cr ON cr.class_id=acs.class_id AND cr.subject_id=acs.subject_id
-WHERE acs.is_fourth_subject OR cr.subject_id IS NOT NULL`).Scan(&specialRows).Error; err != nil {
+LEFT JOIN class_group_subjects gs ON gs.class_id=acs.class_id AND gs.subject_id=acs.subject_id
+WHERE acs.is_fourth_subject OR cr.subject_id IS NOT NULL
+OR (c.uses_groups AND gs.subject_id IS NOT NULL)`).Scan(&specialRows).Error; err != nil {
 		return p, err
 	}
 	special := map[string]bool{}
@@ -396,9 +401,12 @@ WHERE acs.is_fourth_subject OR cr.subject_id IS NOT NULL`).Scan(&specialRows).Er
 	applicableRows := []struct{ SectionID, SubjectID string }{}
 	if err := tx.Raw(`SELECT DISTINCT en.section_id,acs.subject_id FROM student_enrolments en
 JOIN academic_class_subjects acs ON acs.class_id=en.class_id
+JOIN academic_classes c ON c.id=acs.class_id
 LEFT JOIN class_religion_subjects cr ON cr.class_id=acs.class_id AND cr.subject_id=acs.subject_id
+LEFT JOIN class_group_subjects gs ON gs.class_id=acs.class_id AND gs.subject_id=acs.subject_id
 WHERE en.session_id=? AND en.state='current' AND en.student_status='active'
-AND (acs.is_fourth_subject OR cr.subject_id IS NOT NULL)
+AND (acs.is_fourth_subject OR cr.subject_id IS NOT NULL
+OR (c.uses_groups AND gs.subject_id IS NOT NULL))
 AND student_takes_subject(en.student_id,en.session_id,en.class_id,acs.subject_id)`, in.SessionID).Scan(&applicableRows).Error; err != nil {
 		return p, err
 	}
