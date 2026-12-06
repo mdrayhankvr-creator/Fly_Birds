@@ -388,10 +388,9 @@ AND (l.teacher_id=? OR lower(l.room)=lower(?) OR EXISTS (
 	specialRows := []struct{ ClassID, SubjectID string }{}
 	if err := tx.Raw(`SELECT acs.class_id,acs.subject_id FROM academic_class_subjects acs
 JOIN academic_classes c ON c.id=acs.class_id
-LEFT JOIN class_religion_subjects cr ON cr.class_id=acs.class_id AND cr.subject_id=acs.subject_id
-LEFT JOIN class_group_subjects gs ON gs.class_id=acs.class_id AND gs.subject_id=acs.subject_id
-WHERE acs.is_fourth_subject OR cr.subject_id IS NOT NULL
-OR (c.uses_groups AND gs.subject_id IS NOT NULL)`).Scan(&specialRows).Error; err != nil {
+WHERE acs.is_fourth_subject
+OR EXISTS (SELECT 1 FROM class_religion_subjects cr WHERE cr.class_id=acs.class_id AND cr.subject_id=acs.subject_id)
+OR (c.uses_groups AND EXISTS (SELECT 1 FROM class_group_subjects gs WHERE gs.class_id=acs.class_id AND gs.subject_id=acs.subject_id))`).Scan(&specialRows).Error; err != nil {
 		return p, err
 	}
 	special := map[string]bool{}
@@ -399,15 +398,20 @@ OR (c.uses_groups AND gs.subject_id IS NOT NULL)`).Scan(&specialRows).Error; err
 		special[row.ClassID+"|"+row.SubjectID] = true
 	}
 	applicableRows := []struct{ SectionID, SubjectID string }{}
-	if err := tx.Raw(`SELECT DISTINCT en.section_id,acs.subject_id FROM student_enrolments en
-JOIN academic_class_subjects acs ON acs.class_id=en.class_id
-JOIN academic_classes c ON c.id=acs.class_id
-LEFT JOIN class_religion_subjects cr ON cr.class_id=acs.class_id AND cr.subject_id=acs.subject_id
-LEFT JOIN class_group_subjects gs ON gs.class_id=acs.class_id AND gs.subject_id=acs.subject_id
-WHERE en.session_id=? AND en.state='current' AND en.student_status='active'
-AND (acs.is_fourth_subject OR cr.subject_id IS NOT NULL
-OR (c.uses_groups AND gs.subject_id IS NOT NULL))
-AND student_takes_subject(en.student_id,en.session_id,en.class_id,acs.subject_id)`, in.SessionID).Scan(&applicableRows).Error; err != nil {
+	// One EXISTS per section subject, rather than one student_takes_subject
+	// call per enrolment: the question is only whether anybody there takes
+	// it, and the answer is usually the first student asked.
+	if err := tx.Raw(`SELECT sec.id AS section_id,acs.subject_id FROM academic_sections sec
+JOIN academic_class_subjects acs ON acs.class_id=sec.class_id
+JOIN academic_classes c ON c.id=sec.class_id
+WHERE sec.session_id=? AND sec.is_active
+AND (acs.is_fourth_subject
+OR EXISTS (SELECT 1 FROM class_religion_subjects cr WHERE cr.class_id=acs.class_id AND cr.subject_id=acs.subject_id)
+OR (c.uses_groups AND EXISTS (SELECT 1 FROM class_group_subjects gs WHERE gs.class_id=acs.class_id AND gs.subject_id=acs.subject_id)))
+AND EXISTS (SELECT 1 FROM student_enrolments en
+  WHERE en.section_id=sec.id AND en.session_id=sec.session_id
+  AND en.state='current' AND en.student_status='active'
+  AND student_takes_subject(en.student_id,en.session_id,en.class_id,acs.subject_id))`, in.SessionID).Scan(&applicableRows).Error; err != nil {
 		return p, err
 	}
 	applicable := map[string]bool{}
