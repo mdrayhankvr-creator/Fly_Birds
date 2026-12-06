@@ -45,6 +45,9 @@ type SectionTeacher struct {
 	TeacherName  string  `json:"teacher_name"`
 	TeacherBN    string  `json:"teacher_name_bn"`
 	HasSignature bool    `json:"has_signature"`
+	// PhotoVersion changes when the teacher's photo does, so a card that
+	// shows their face asks for the new one and not the cached old one.
+	PhotoVersion string `json:"photo_version"`
 }
 
 // Preset is an editable preset comment.
@@ -167,11 +170,13 @@ func (s *Service) Sections(ctx context.Context, sessionID string) ([]SectionTeac
 	}
 	out := []SectionTeacher{}
 	err := s.db.WithContext(ctx).Raw(`SELECT sec.id AS section_id, sec.name AS section_name, c.id AS class_id, c.name AS class_name, sec.session_id,
- ct.employee_id, coalesce(e.name_en, '') AS teacher_name, coalesce(e.name_bn, '') AS teacher_bn, (sig.employee_id IS NOT NULL) AS has_signature
+ ct.employee_id, coalesce(e.name_en, '') AS teacher_name, coalesce(e.name_bn, '') AS teacher_bn, (sig.employee_id IS NOT NULL) AS has_signature,
+ coalesce(ph.version, '') AS photo_version
  FROM academic_sections sec JOIN academic_classes c ON c.id = sec.class_id
  LEFT JOIN section_class_teachers ct ON ct.section_id = sec.id
  LEFT JOIN employees e ON e.id = ct.employee_id
  LEFT JOIN employee_signatures sig ON sig.employee_id = ct.employee_id
+ LEFT JOIN employee_photos ph ON ph.employee_id = ct.employee_id
  WHERE sec.session_id = ? AND sec.is_active
  ORDER BY c.display_order, c.name, sec.display_order, sec.name`, sessionID).Scan(&out).Error
 	return out, err

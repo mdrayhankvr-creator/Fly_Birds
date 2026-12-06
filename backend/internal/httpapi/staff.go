@@ -38,6 +38,8 @@ func staffError(c *gin.Context, err error) {
 		failure(c, 409, "staff_conflict", "staff relationship or state conflict")
 	case errors.Is(err, staff.ErrForbidden):
 		failure(c, 403, "forbidden", "permission denied")
+	case errors.Is(err, staff.ErrNotPending):
+		failure(c, 409, "not_pending", "no staff photo is waiting for review")
 	default:
 		serverError(c, err)
 	}
