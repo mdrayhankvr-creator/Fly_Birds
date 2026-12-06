@@ -56,7 +56,7 @@ func rbacError(c *gin.Context, err error) {
 	case errors.Is(err, rbac.ErrLastAdmin):
 		failure(c, 409, "last_admin", "an authorized administrator must remain")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 func pageParams(c *gin.Context) (string, int, int, error) {

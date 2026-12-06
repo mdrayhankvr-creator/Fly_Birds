@@ -303,10 +303,16 @@ repeat step 2 with the value in the file.
 | Sign-in fails for everyone | The site must be opened over HTTPS (secure cookies). Check the browser address and the proxy. |
 | "Too many requests" at login | The rate limit (30 per minute per address). Wait a minute. Many users behind one school NAT share an address. |
 | A user is locked out | Wait 15 minutes or use `reset-password` (section 4). |
+| A page says something went wrong | `fb logs backend | grep "request failed"`: every answer of 500 or above writes one line with the request's id, the route and the cause. Ask the person for the id if they can see it — it comes back on the answer as `X-Request-Id`. |
+| Someone is signed out while using the app | A refresh token presented twice ends the session on purpose (`auth.refresh_reuse_detected` in the audit log). One cancelled refresh is forgiven: `auth.refresh_grace_used` is the normal, harmless record of that. Repeated reuse detections for one person mean two devices are sharing one session's cookies, or a cookie was copied. |
 | Upload refused | Files above 10 MiB (PDF) or 5 MiB (image) are refused. |
 | Disk filling up | `docker system df -v`; lower `BACKUP_RETENTION`; move old archives off-site. Do not prune volumes. |
 
-Logs: `fb logs --since 1h backend`. Audit trail: **Admin → Audit log**.
+Logs: `fb logs --since 1h backend`. Every failed answer (500 and above) is one
+line: `msg="request failed" request_id=… method=GET route=/students/:id
+status=500 error=…`. The route is the pattern, not the path, and nothing else
+about the request is written down, so the log never carries a name, an address
+or a token. Audit trail: **Admin → Audit log**.
 System figures: **Admin → Control center**.
 
 ## 8. Release validation

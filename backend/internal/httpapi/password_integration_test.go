@@ -174,15 +174,15 @@ func TestPostgresPasswordChangeAndRefreshReuse(t *testing.T) {
 		t.Fatalf("unrelated user's refresh failed: %d", r.Code)
 	}
 
-	// Refresh reuse within the grace period is refused without revocation.
+	// The pair a session has just rotated away from is honoured once, so an
+	// answer the browser never received does not sign the person out.
 	reuser := mustLogin(owner, newPassword)
 	rotated, r := refresh(reuser)
 	expectCode("rotation", r, http.StatusOK, "")
-	if _, r := refresh(reuser); r.Code != http.StatusUnauthorized {
-		t.Fatalf("immediate replay: %d", r.Code)
-	}
-	if me(rotated) != http.StatusOK {
-		t.Fatal("immediate replay revoked the session")
+	recovered, r := refresh(reuser)
+	expectCode("grace", r, http.StatusOK, "")
+	if me(recovered) != http.StatusOK {
+		t.Fatal("the grace answer is unusable")
 	}
 	// Later, replaying a rotated token revokes the whole session family.
 	if err := db.Exec("UPDATE auth_refresh_history SET rotated_at = rotated_at - interval '1 minute' WHERE session_id IN (SELECT id FROM auth_sessions WHERE user_id = ?)", owner.ID).Error; err != nil {
@@ -199,10 +199,10 @@ func TestPostgresPasswordChangeAndRefreshReuse(t *testing.T) {
 	if !cleared {
 		t.Fatal("late replay did not clear the refresh cookie")
 	}
-	if me(rotated) != http.StatusUnauthorized {
+	if me(recovered) != http.StatusUnauthorized {
 		t.Fatal("access token survived refresh reuse")
 	}
-	if _, r := refresh(rotated); r.Code != http.StatusUnauthorized {
+	if _, r := refresh(recovered); r.Code != http.StatusUnauthorized {
 		t.Fatalf("newest refresh token survived reuse: %d", r.Code)
 	}
 	if me(current) != http.StatusOK {

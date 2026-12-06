@@ -115,16 +115,20 @@ func (r *GormRepository) CreateSession(ctx context.Context, session *Session) er
 func (r *GormRepository) RotateSession(ctx context.Context, oldHash, csrfHash, newHash, newCSRFHash []byte, expiresAt, now time.Time) (Session, User, error) {
 	var session Session
 	var user User
-	reused := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("refresh_hash = ?", oldHash).First(&session).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				var revoke bool
-				if revoke, err = revokeReplayedSession(tx, oldHash, now); err != nil {
+				// Either the pair the browser kept was superseded a moment
+				// ago, and this is the retry that must be let through, or the
+				// token was copied and the session goes. Commit either way;
+				// an unusable session leaves the caller with ErrInvalidSession.
+				accepted, err := rotateSupersededSession(tx, oldHash, csrfHash, newHash, newCSRFHash, expiresAt, now, &session, &user)
+				if err != nil {
 					return err
 				}
-				// Commit the revocation; the caller still receives ErrInvalidSession.
-				reused = revoke
+				if !accepted {
+					session, user = Session{}, User{}
+				}
 				return nil
 			}
 			return err
@@ -148,47 +152,92 @@ func (r *GormRepository) RotateSession(ctx context.Context, oldHash, csrfHash, n
 		if err := tx.Where("session_id = ? AND rotated_at < ?", session.ID, now.Add(-RefreshLifetime)).Delete(&RefreshHistory{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&RefreshHistory{RefreshHash: oldHash, SessionID: session.ID, RotatedAt: now}).Error; err != nil {
+		if err := tx.Create(&RefreshHistory{RefreshHash: oldHash, CSRFHash: csrfHash, SessionID: session.ID, RotatedAt: now}).Error; err != nil {
 			return err
 		}
 		session.RefreshHash, session.CSRFHash, session.ExpiresAt = newHash, newCSRFHash, expiresAt
 		return nil
 	})
-	if err == nil && (reused || session.ID == "" || user.ID == "") {
+	if err == nil && (session.ID == "" || user.ID == "") {
 		return Session{}, User{}, ErrInvalidSession
 	}
 	return session, user, err
 }
 
-// revokeReplayedSession handles a refresh token that matches no current
-// session. If the session previously rotated away from it, the token was
-// reused: the whole session is revoked unless the replay arrived within the
-// grace period, which covers two browser tabs refreshing at the same moment.
-func revokeReplayedSession(tx *gorm.DB, refreshHash []byte, now time.Time) (bool, error) {
+// rotateSupersededSession handles a refresh token that matches no current
+// session. Inside the grace window the pair a session has just rotated away
+// from is honoured exactly once — the cancelled answer that carried its
+// replacement never reached the browser, so the person is holding the only
+// pair they have — and the session rotates forward to a pair this answer can
+// actually deliver. Only digests are stored here, so the superseded pair
+// cannot be served again; a new one takes its place. Outside the window, on a
+// second use, with the wrong CSRF token, or for another session's token, the
+// token was copied and the whole session is revoked.
+func rotateSupersededSession(tx *gorm.DB, oldHash, csrfHash, newHash, newCSRFHash []byte, expiresAt, now time.Time, session *Session, user *User) (bool, error) {
 	var previous RefreshHistory
-	if err := tx.Where("refresh_hash = ?", refreshHash).First(&previous).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("refresh_hash = ?", oldHash).First(&previous).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// A token this installation never issued, or one whose session is
+			// long gone. Nothing to revoke.
+			return false, nil
+		}
+		return false, err
+	}
+	withinGrace := previous.UsedAt == nil && !previous.RotatedAt.After(now) && now.Sub(previous.RotatedAt) <= RefreshReuseGrace
+	samePair := len(previous.CSRFHash) == len(csrfHash) && subtle.ConstantTimeCompare(previous.CSRFHash, csrfHash) == 1
+	if !withinGrace || !samePair {
+		return false, revokeReplayedSession(tx, previous.SessionID, now)
+	}
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", previous.SessionID).First(session).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
 		}
 		return false, err
 	}
-	if now.Sub(previous.RotatedAt) <= RefreshReuseGrace {
+	if session.RevokedAt != nil || !session.ExpiresAt.After(now) {
 		return false, nil
 	}
-	var session Session
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", previous.SessionID).First(&session).Error; err != nil {
+	if err := tx.Where("id = ? AND is_active = true", session.UserID).First(user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
 		}
 		return false, err
+	}
+	// The pair being replaced is the one nobody received; remember it so its
+	// late arrival is treated like any other superseded pair.
+	if err := tx.Create(&RefreshHistory{RefreshHash: session.RefreshHash, CSRFHash: session.CSRFHash, SessionID: session.ID, RotatedAt: now}).Error; err != nil {
+		return false, err
+	}
+	if err := tx.Model(&RefreshHistory{}).Where("refresh_hash = ?", oldHash).Update("used_at", now).Error; err != nil {
+		return false, err
+	}
+	if err := tx.Model(&Session{}).Where("id = ?", session.ID).Updates(map[string]any{
+		"refresh_hash": newHash, "csrf_hash": newCSRFHash, "expires_at": expiresAt, "updated_at": now,
+	}).Error; err != nil {
+		return false, err
+	}
+	session.RefreshHash, session.CSRFHash, session.ExpiresAt = newHash, newCSRFHash, expiresAt
+	return true, audit.Record(tx, &session.UserID, "auth.refresh_grace_used", "user", session.UserID, map[string]any{"session_id": session.ID})
+}
+
+// revokeReplayedSession ends the session a copied refresh token belonged to.
+// It is called once the token has been found to be a replay rather than the
+// pair a cancelled answer left behind.
+func revokeReplayedSession(tx *gorm.DB, sessionID string, now time.Time) error {
+	var session Session
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", sessionID).First(&session).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
 	}
 	if session.RevokedAt != nil {
-		return false, nil
+		return nil
 	}
 	if err := tx.Model(&Session{}).Where("id = ?", session.ID).Updates(map[string]any{"revoked_at": now, "updated_at": now}).Error; err != nil {
-		return false, err
+		return err
 	}
-	return true, audit.Record(tx, &session.UserID, "auth.refresh_reuse_detected", "user", session.UserID, map[string]any{"session_id": session.ID})
+	return audit.Record(tx, &session.UserID, "auth.refresh_reuse_detected", "user", session.UserID, map[string]any{"session_id": session.ID})
 }
 
 func (r *GormRepository) RevokeSession(ctx context.Context, refreshHash, csrfHash []byte, now time.Time) error {

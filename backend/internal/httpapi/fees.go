@@ -64,7 +64,7 @@ func feeError(c *gin.Context, err error) {
 	case errors.Is(err, fees.ErrSimulationNotAllowed):
 		failure(c, 409, "simulation_not_allowed", "this installation does not allow payment simulation")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 

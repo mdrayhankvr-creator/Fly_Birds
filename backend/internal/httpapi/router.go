@@ -127,8 +127,10 @@ func NewRouterWithPromotion(service *auth.Service, secureCookies bool, grants *r
 func NewRouterWithDocuments(service *auth.Service, secureCookies bool, grants *rbac.Service, schoolService *school.Service, userService *users.Service, auditService *audit.Service, dashboardService *dashboard.Service, sessionService *academicsessions.Service, academicService *academic.Service, sectionService *academic.SectionService, peopleService *people.Service, staffService *staff.Service, attendanceService *attendance.Service, studentAttendanceService *attendance.StudentService, routineService *routine.Service, examService *exams.Service, feeService *fees.Service, comm *Communication, adminServices *AdminServices, analyticsService *analytics.Service, promotionService *promotion.Service, documentService *documents.Service, classTeachers ...*classteacher.Service) *gin.Engine {
 	router := gin.New()
 	_ = router.SetTrustedProxies(nil)
-	router.Use(gin.Logger(), gin.CustomRecovery(func(c *gin.Context, _ any) {
-		failure(c, http.StatusInternalServerError, "internal_error", "internal server error")
+	router.Use(gin.Logger(), requestLog(), gin.CustomRecovery(func(c *gin.Context, recovered any) {
+		// requestLog, which wraps this, writes the line: it has the request
+		// id and the route, and c.Error carries the panic to it.
+		serverError(c, panicError(recovered))
 		c.Abort()
 	}), rejectNULQuery(), securityHeaders())
 	router.HandleMethodNotAllowed = true
