@@ -67,13 +67,29 @@ func TestPostgresAuthenticationLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Refresh(ctx, first.RefreshToken, first.CSRFToken); !errors.Is(err, ErrInvalidSession) {
-		t.Fatalf("old refresh token accepted: %v", err)
+	// The pair the session has just rotated away from is honoured once, for
+	// the browser that never received the answer carrying its replacement;
+	// see TestPostgresRefreshGraceKeepsTheSessionAlive.
+	recovered, err := service.Refresh(ctx, first.RefreshToken, first.CSRFToken)
+	if err != nil {
+		t.Fatalf("the superseded refresh token was refused: %v", err)
 	}
-	if err := service.Logout(ctx, second.RefreshToken, second.CSRFToken); err != nil {
+	if _, err := service.Refresh(ctx, first.RefreshToken, first.CSRFToken); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("old refresh token accepted twice: %v", err)
+	}
+	// That second presentation was a replay, so the session is gone.
+	if _, err := service.Authenticate(ctx, recovered.AccessToken); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("the session survived a replay: %v", err)
+	}
+	third, err := service.Login(ctx, email, "StrongPasswordForTest123!")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Authenticate(ctx, second.AccessToken); !errors.Is(err, ErrInvalidToken) {
+	if err := service.Logout(ctx, third.RefreshToken, third.CSRFToken); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Authenticate(ctx, third.AccessToken); !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("revoked access accepted: %v", err)
 	}
+	_ = second
 }

@@ -38,7 +38,7 @@ func blueprintError(c *gin.Context, err error) {
 	case errors.Is(err, blueprints.ErrConflict):
 		failure(c, 409, "blueprint_conflict", "a term with that name or order, or an open draft, already exists")
 	default:
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 	}
 }
 

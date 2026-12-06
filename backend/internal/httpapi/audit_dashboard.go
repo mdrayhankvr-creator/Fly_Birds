@@ -39,7 +39,7 @@ func (h *auditHandler) events(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 		return
 	}
 	success(c, http.StatusOK, value)
@@ -63,7 +63,7 @@ func (h *dashboardHandler) get(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 		return
 	}
 	success(c, http.StatusOK, value)
@@ -80,7 +80,7 @@ func (h *auditHandler) actions(c *gin.Context) {
 	}
 	value, err := h.service.Actions(c.Request.Context())
 	if err != nil {
-		failure(c, 500, "internal_error", "internal server error")
+		serverError(c, err)
 		return
 	}
 	success(c, http.StatusOK, value)

@@ -59,8 +59,10 @@ var (
 // columns on users. The table is empty after a fresh migration and every row
 // in it belongs to an account, so a school reset empties it with the accounts;
 // the columns go with the user rows they sit on.
-const resetReviewedSchemaVersion = 1818
-const resetReviewedMigrationCount = 62
+// Migration 1819 only adds two columns to auth_refresh_history, which a
+// reset already empties with the sessions it belongs to. No new table.
+const resetReviewedSchemaVersion = 1819
+const resetReviewedMigrationCount = 63
 const resetReviewedTableCount = 123
 
 // Student setup migration 1765 adds one unseeded retry table. A school reset
@@ -206,11 +208,14 @@ func PlanReset(ctx context.Context, db *gorm.DB, schoolEN string, anySchool bool
 	if err := db.WithContext(ctx).Raw("SELECT count(*) FROM schema_migrations WHERE version = 1817").Row().Scan(&religionChoiceMigration); err != nil {
 		return plan, err
 	}
-	var recoveryEmailMigration int
+	var recoveryEmailMigration, refreshGraceMigration int
 	if err := db.WithContext(ctx).Raw("SELECT count(*) FROM schema_migrations WHERE version = 1818").Row().Scan(&recoveryEmailMigration); err != nil {
 		return plan, err
 	}
-	if version != resetReviewedSchemaVersion || migrations != resetReviewedMigrationCount+studentSetupReviewedDelta || studentSetupMigration != 1 || fourthSubjectMigration != 1 || routinePlannerMigration != 1 || teacherSetupMigration != 1 || religionChoiceMigration != 1 || recoveryEmailMigration != 1 {
+	if err := db.WithContext(ctx).Raw("SELECT count(*) FROM schema_migrations WHERE version = 1819").Row().Scan(&refreshGraceMigration); err != nil {
+		return plan, err
+	}
+	if version != resetReviewedSchemaVersion || migrations != resetReviewedMigrationCount+studentSetupReviewedDelta || studentSetupMigration != 1 || fourthSubjectMigration != 1 || routinePlannerMigration != 1 || teacherSetupMigration != 1 || religionChoiceMigration != 1 || recoveryEmailMigration != 1 || refreshGraceMigration != 1 {
 		return plan, fmt.Errorf("%w: reviewed %d migrations through %d; database has %d through %d", ErrResetSchemaUnreviewed,
 			resetReviewedMigrationCount+studentSetupReviewedDelta, resetReviewedSchemaVersion, migrations, version)
 	}

@@ -23,9 +23,13 @@ const (
 	RefreshLifetime = 7 * 24 * time.Hour
 	LockoutDuration = 15 * time.Minute
 	MaxLoginFailure = 5
-	// RefreshReuseGrace tolerates a rotated refresh token for a few seconds so
-	// two tabs refreshing at once do not revoke their own session.
-	RefreshReuseGrace = 10 * time.Second
+	// RefreshReuseGrace tolerates the refresh token a session has just
+	// rotated away from, so two tabs refreshing at once — or a person who
+	// navigates while the app is refreshing, which cancels the answer that
+	// carried the new pair — do not lose the session they are holding. The
+	// superseded pair is honoured once inside this window and then is a
+	// replay like any other.
+	RefreshReuseGrace = 30 * time.Second
 	// TemporaryPasswordLifetime: a temporary password (admission, reset,
 	// one-click, section or bulk logins) stops working this long after it
 	// was issued if the account never set its own.
@@ -127,6 +131,13 @@ type RefreshHistory struct {
 	RefreshHash []byte    `gorm:"type:bytea;primaryKey"`
 	SessionID   string    `gorm:"type:uuid;not null"`
 	RotatedAt   time.Time `gorm:"not null"`
+	// CSRFHash is the CSRF token that was rotated away with it. The two
+	// always travel together, so a superseded refresh token is honoured
+	// inside the grace window only when its own CSRF token comes with it.
+	CSRFHash []byte `gorm:"type:bytea"`
+	// UsedAt is when the grace window was spent. Once set, presenting this
+	// token again is a replay and revokes the session.
+	UsedAt *time.Time
 }
 
 func (RefreshHistory) TableName() string { return "auth_refresh_history" }
