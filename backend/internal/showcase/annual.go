@@ -191,10 +191,10 @@ func (r *run) annual() error {
 // withheld while fees are owed, and a handful released by hand so the
 // released and the withheld card are both on show.
 func (r *run) admitCards(termID string) error {
-	if !r.svc.admit.Available() {
-		r.note("admit cards were not set up: the admit card service is unavailable")
-		return nil
-	}
+	// Nothing here renders a card: the rules, the fee hold and a release are
+	// rows, and the web application draws the card from them when somebody
+	// asks for it. So this does not ask AdmitService.Available, which
+	// reports whether a document renderer is attached.
 	settings, err := r.svc.admit.Settings(r.ctx)
 	if err != nil {
 		return err

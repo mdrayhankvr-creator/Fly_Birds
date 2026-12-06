@@ -135,6 +135,30 @@ required group subject to the students of a stream that takes it. Schools
 with mixed sections are unaffected: there every section holds a student of
 each stream, so the frequency still applies to all of them.
 
+## What a populated school showed
+
+Against a copy of the newest fbshow backup, restored into `m15b1`:
+
+- The first real run took **fourteen minutes** and wrote the year; the second
+  took **eight seconds** and created nothing but the admit card rows a gate
+  had been skipping; a third creates nothing at all.
+- 308 section lessons and 30 combined lessons, with **no** section, teacher or
+  room wanted twice — combined lessons included — and the busiest teacher day
+  exactly five periods. Every one of the twelve sections has a published
+  routine and 28 pupils.
+- Every role signs in and reads its own screens: the teacher's `My routine`
+  (22 lessons), nine subject assignments, five invigilation duties; the
+  pupil's routine (26 lessons), term results, fee statement; the accountant's
+  dues; every dashboard.
+- Marksheet EN, marksheet BN, the tabulation sheet for classes 6 and 9, the
+  merit list in both languages, a section's admit cards and a pupil's own exam
+  routine all render as PDFs (1 to 3 pages each). A pupil who owes fees is
+  correctly refused their own card (`admit_card_held`), while the office can
+  print the section's.
+- The school's own class teachers were already in place for all twelve
+  sections, so the command left them alone, as it leaves anything real alone.
+  On a school that has none — after a clean slate — it appoints its own.
+
 ## Safety
 
 - Default is a **read-only plan**: the whole run happens in a transaction
