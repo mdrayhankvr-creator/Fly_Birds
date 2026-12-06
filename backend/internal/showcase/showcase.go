@@ -357,6 +357,9 @@ func (r *run) build() error {
 		if err := r.settled(); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
+		if err := r.analysed(); err != nil {
+			return fmt.Errorf("%s: %w", s.name, err)
+		}
 		r.step(s.name)
 	}
 	return nil
@@ -373,6 +376,19 @@ func (r *run) build() error {
 // them, in a plan as much as in a real run. The checks then go back to being
 // deferred, because the services write a pupil and that pupil's enrolment in
 // two statements and the database is entitled to see only the pair.
+// analysed gives the query planner the statistics for the rows this run has
+// just written.
+//
+// A whole year is one transaction, so autovacuum cannot see any of it: on a
+// school migrated from nothing the planner goes on estimating a handful of
+// rows per table, and the services' own queries — the exam routine's, above
+// all — choose plans that take minutes instead of seconds. ANALYZE inside the
+// transaction sees the transaction's rows, costs a second or two, and is
+// rolled back with everything else in a plan.
+func (r *run) analysed() error {
+	return r.tx.Exec(`ANALYZE`).Error
+}
+
 func (r *run) settled() error {
 	if err := r.tx.Exec(`SET CONSTRAINTS ALL IMMEDIATE`).Error; err != nil {
 		return err
