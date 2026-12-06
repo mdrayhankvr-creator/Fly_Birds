@@ -40,8 +40,12 @@ type SchoolSettings struct {
 	WeeklyOffDays []int `gorm:"-" json:"weekly_off_days"`
 	// StudentPhotoUploads lets students upload their own photo for approval
 	// (migration 1760); on by default.
-	StudentPhotoUploads bool      `gorm:"column:student_photo_uploads" json:"student_photo_uploads"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	StudentPhotoUploads bool `gorm:"column:student_photo_uploads" json:"student_photo_uploads"`
+	// StaffPhotoApproval makes a photo a member of staff sets for themselves
+	// wait for the head teacher or the administrator (migration 1766); off by
+	// default, so such a photo applies at once.
+	StaffPhotoApproval bool      `gorm:"column:staff_photo_approval" json:"staff_photo_approval"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 func (SchoolSettings) TableName() string { return "school_settings" }
@@ -83,6 +87,8 @@ type SettingsInput struct {
 	// StudentPhotoUploads turns students' own photo uploads on or off when
 	// present.
 	StudentPhotoUploads *bool `json:"student_photo_uploads,omitempty"`
+	// StaffPhotoApproval turns approval of staff photos on or off when present.
+	StaffPhotoApproval *bool `json:"staff_photo_approval,omitempty"`
 }
 
 type Branding struct {

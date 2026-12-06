@@ -102,6 +102,10 @@ func (r *GormRepository) UpdateSettings(ctx context.Context, actor string, input
 			updates["student_photo_uploads"] = *input.StudentPhotoUploads
 			fields = append(fields, "student_photo_uploads")
 		}
+		if input.StaffPhotoApproval != nil {
+			updates["staff_photo_approval"] = *input.StaffPhotoApproval
+			fields = append(fields, "staff_photo_approval")
+		}
 		for column, value := range map[string]*bool{"transcript_border": input.TranscriptBorder, "transcript_watermark": input.TranscriptWatermark} {
 			if value != nil {
 				updates[column] = *value

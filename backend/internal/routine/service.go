@@ -34,6 +34,8 @@ type ClassSlot struct {
 	SubjectName   string `json:"subject_name"`
 	SubjectNameBN string `json:"subject_name_bn"`
 	TeacherName   string `json:"teacher_name"`
+	// TeacherPhotoVersion changes when that teacher's photo does.
+	TeacherPhotoVersion string `json:"teacher_photo_version"`
 }
 type ClassInput struct {
 	SessionID string `json:"session_id"`
