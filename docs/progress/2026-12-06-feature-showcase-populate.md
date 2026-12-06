@@ -205,3 +205,11 @@ Against a copy of the newest fbshow backup, restored into `m15b1`:
   rather than copying them, publishes a routine with zero planner issues and
   no double-booked section, publishes results, and a second run creates
   nothing and changes no row count in 33 tables.
+
+The whole Go suite was run on a fresh database, every package, `-p 1`: it
+passes in 23 minutes, the showcase integration test included.
+`internal/schoolsetup` and `internal/routine` keep their own fixture
+databases, and `TestPostgresCombinedCohortPlanning` pins itself to
+`127.0.0.1:55415` as a safety guard. Another project's container holds that
+port on this machine — the same reason `m15-testdb` cannot start — so that one
+test did not run; every other test in its package does.
