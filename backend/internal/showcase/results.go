@@ -162,13 +162,17 @@ WHERE e.term_id = ? ORDER BY c.exam_subject_id, c.component_key`, termID).Scan(&
 	for _, st := range p.students {
 		byStudent[p.sectionID(st.grade, st.section)] = append(byStudent[p.sectionID(st.grade, st.section)], st)
 	}
+	takes, err := r.taken()
+	if err != nil {
+		return err
+	}
 	entries := map[string][]exams.MarkEntry{}
 	for _, row := range rows {
 		if row.Status != "draft" {
 			continue // already published; marks are frozen
 		}
 		for _, st := range byStudent[row.SectionID] {
-			if !r.takes(st, row.SubjectID) {
+			if !takes[st.id+"|"+row.SubjectID] {
 				continue
 			}
 			entry := exams.MarkEntry{ExamSubjectID: row.SheetID, StudentID: st.id, Status: exams.StatusPresent}
@@ -283,21 +287,26 @@ func (r *run) publishTerm(termID, classID string, grade int) error {
 	return nil
 }
 
-// takes reports whether a pupil sits a subject: everyone sits the required
-// ones, while a group subject or a fourth subject belongs to those who chose
-// it. The database function the planner and the results engine both use
-// answers this, so the showcase cannot disagree with them.
-func (r *run) takes(st student, subjectID string) bool {
-	cl := r.plan.class(st.grade)
-	if cl == nil {
-		return false
+// taken is every subject each pupil of the session sits: everyone sits the
+// required ones, while a group subject or a fourth subject belongs to those
+// who chose it. The database function the planner and the results engine
+// both use answers this, so the showcase cannot disagree with them; asking
+// once for the whole session saves thousands of round trips.
+func (r *run) taken() (map[string]bool, error) {
+	rows := []struct{ StudentID, SubjectID string }{}
+	if err := r.tx.Raw(`SELECT en.student_id::text AS student_id, acs.subject_id::text AS subject_id
+FROM student_enrolments en
+JOIN academic_class_subjects acs ON acs.class_id = en.class_id
+JOIN academic_subjects s ON s.id = acs.subject_id AND s.is_active
+WHERE en.session_id = ? AND en.state = 'current' AND en.student_status = 'active'
+AND student_takes_subject(en.student_id, en.session_id, en.class_id, acs.subject_id)`, r.plan.session).Scan(&rows).Error; err != nil {
+		return nil, err
 	}
-	var ok bool
-	if err := r.scan(&ok, "SELECT student_takes_subject(?, ?, ?, ?)",
-		st.id, r.plan.session, cl.id, subjectID); err != nil {
-		return false
+	out := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		out[row.StudentID+"|"+row.SubjectID] = true
 	}
-	return ok
+	return out, nil
 }
 
 func componentFull(key, code string) float64 {
