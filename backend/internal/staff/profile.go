@@ -91,6 +91,15 @@ type Profile struct {
 	IsActive         bool   `json:"is_active"`
 	PhotoVersion     string `json:"photo_version"`
 	SignatureVersion string `json:"signature_version,omitempty"`
+	// PhotoStatus and PhotoReason tell the employee, and a reviewer, what
+	// became of a photo that had to wait: pending, approved or rejected with
+	// the reason. PhotoNeedsApproval says a photo this viewer sets here would
+	// have to wait, so the page can say so before anything is uploaded: it is
+	// false for the office, and for a reviewer's own photo, because neither
+	// waits. Nobody else is told any of this.
+	PhotoStatus        string `json:"photo_status,omitempty"`
+	PhotoReason        string `json:"photo_reason,omitempty"`
+	PhotoNeedsApproval bool   `json:"photo_needs_approval,omitempty"`
 	// UserID and LoginPhone let an administrator set the number this member
 	// of staff signs in with; both are left out for everyone else.
 	UserID         *string          `json:"user_id,omitempty"`
@@ -231,6 +240,16 @@ func (s *Service) Profile(ctx context.Context, v Viewer, id string) (Profile, er
 		Self: self, CanEditOwn: self, CanEditOfficial: admin, CanRevealNID: (admin || self) && row.NID != "", CanSeeSalary: admin}
 	if self {
 		p.SignatureVersion = row.SignatureVersion
+	}
+	// What a waiting photo is doing is the employee's business and the
+	// reviewers'; nobody else is told that one was turned down, or why.
+	if s.Photos != nil && (self || MayReview(v.Role)) {
+		state, err := s.Photos.State(ctx, id)
+		if err != nil {
+			return Profile{}, err
+		}
+		p.PhotoStatus, p.PhotoReason = state.Status, state.Reason
+		p.PhotoNeedsApproval = state.NeedsApproval && self && !MayReview(v.Role)
 	}
 	// The sign-in number is the administrator's business only.
 	if admin {
@@ -415,48 +434,148 @@ func (s *Service) RemoveNID(ctx context.Context, v Viewer, id string) (Profile, 
 }
 
 // SavePhoto stores an employee's photo: the employee's own, or any as an
-// administrator. The upload is cropped square, resized and re-encoded.
+// administrator. The upload is cropped square, resized and re-encoded. When
+// the school asks for approval, an employee's own photo waits for a reviewer
+// instead of going into use; an administrator's change, and a reviewer's own,
+// never wait.
 func (s *Service) SavePhoto(ctx context.Context, v Viewer, id, contentType string, data []byte) (Profile, error) {
 	repo, err := s.profiles()
 	if err != nil {
 		return Profile{}, err
 	}
-	if err := s.mayChangePhoto(ctx, repo, v, id); err != nil {
+	self, err := s.mayChangePhoto(ctx, repo, v, id)
+	if err != nil {
 		return Profile{}, err
 	}
 	content, version, err := ProcessPhoto(contentType, data)
 	if err != nil {
 		return Profile{}, err
 	}
+	if s.Photos != nil {
+		wait, err := s.Photos.ApprovalRequired(ctx, v, self)
+		if err != nil {
+			return Profile{}, err
+		}
+		if wait {
+			if err := s.Photos.Submit(ctx, v, id, content); err != nil {
+				return Profile{}, err
+			}
+			return s.Profile(ctx, v, id)
+		}
+	}
 	if err := repo.SavePhoto(ctx, v.ID, id, content, version); err != nil {
 		return Profile{}, err
+	}
+	// The photo in use has just been set by hand, so a photo that was waiting
+	// or was turned down is answered and does not linger.
+	if s.Photos != nil {
+		if err := s.Photos.Clear(ctx, id); err != nil {
+			return Profile{}, err
+		}
 	}
 	return s.Profile(ctx, v, id)
 }
 
+// DeletePhoto takes the photo in use away, and with it anything that was
+// waiting, so the avatar goes back to initials and nothing reappears later.
 func (s *Service) DeletePhoto(ctx context.Context, v Viewer, id string) error {
 	repo, err := s.profiles()
 	if err != nil {
 		return err
 	}
-	if err := s.mayChangePhoto(ctx, repo, v, id); err != nil {
+	if _, err := s.mayChangePhoto(ctx, repo, v, id); err != nil {
 		return err
 	}
-	return repo.DeletePhoto(ctx, v.ID, id)
+	if err := repo.DeletePhoto(ctx, v.ID, id); err != nil {
+		return err
+	}
+	if s.Photos != nil {
+		return s.Photos.Clear(ctx, id)
+	}
+	return nil
 }
 
-func (s *Service) mayChangePhoto(ctx context.Context, repo ProfileRepository, v Viewer, id string) error {
+// mayChangePhoto refuses anyone but the employee and an administrator, and
+// says which of the two is asking.
+func (s *Service) mayChangePhoto(ctx context.Context, repo ProfileRepository, v Viewer, id string) (bool, error) {
 	if !uuid.MatchString(v.ID) || !uuid.MatchString(id) {
-		return ErrInvalid
+		return false, ErrInvalid
 	}
 	row, err := repo.ProfileRow(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if v.Role != "admin" && !isSelf(row, v) {
-		return ErrForbidden
+	self := isSelf(row, v)
+	if v.Role != "admin" && !self {
+		return false, ErrForbidden
 	}
-	return nil
+	return self, nil
+}
+
+// OwnPhotoState is the employee's own waiting photo, for their profile page.
+// NeedsApproval is what it means to this employee: a reviewer's own photo
+// never waits, so theirs says no.
+func (s *Service) OwnPhotoState(ctx context.Context, v Viewer) (PhotoState, error) {
+	if s.Photos == nil {
+		return PhotoState{}, ErrNotFound
+	}
+	id, err := s.OwnProfileID(ctx, v)
+	if err != nil {
+		return PhotoState{}, err
+	}
+	state, err := s.Photos.State(ctx, id)
+	if err != nil {
+		return PhotoState{}, err
+	}
+	state.NeedsApproval = state.NeedsApproval && !MayReview(v.Role)
+	return state, nil
+}
+
+// OwnPhotoSubmission is the image the employee is waiting on, or was turned
+// down; only they see their own.
+func (s *Service) OwnPhotoSubmission(ctx context.Context, v Viewer) ([]byte, error) {
+	if s.Photos == nil {
+		return nil, ErrNotFound
+	}
+	id, err := s.OwnProfileID(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	return s.Photos.Image(ctx, id)
+}
+
+// PendingPhotos, ApprovePhoto, RejectPhoto and ReviewPhotoImage are the
+// reviewer's side. The service checks the role again, so a route that is
+// wired to the wrong permission cannot approve anything.
+func (s *Service) PendingPhotos(ctx context.Context, v Viewer) ([]PhotoReview, error) {
+	if s.Photos == nil {
+		return nil, ErrNotFound
+	}
+	return s.Photos.Pending(ctx, v)
+}
+
+func (s *Service) ReviewPhotoImage(ctx context.Context, v Viewer, id string) ([]byte, error) {
+	if s.Photos == nil {
+		return nil, ErrNotFound
+	}
+	if !MayReview(v.Role) {
+		return nil, ErrForbidden
+	}
+	return s.Photos.Image(ctx, id)
+}
+
+func (s *Service) ApprovePhoto(ctx context.Context, v Viewer, id string) error {
+	if s.Photos == nil {
+		return ErrNotFound
+	}
+	return s.Photos.Approve(ctx, v, id)
+}
+
+func (s *Service) RejectPhoto(ctx context.Context, v Viewer, id, reason string) error {
+	if s.Photos == nil {
+		return ErrNotFound
+	}
+	return s.Photos.Reject(ctx, v, id, reason)
 }
 
 // Photo returns an employee's photo to a viewer allowed to open the profile.

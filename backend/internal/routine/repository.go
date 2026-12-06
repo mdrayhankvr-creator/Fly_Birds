@@ -24,11 +24,11 @@ func lock(tx *gorm.DB) error {
 }
 
 const clockSQL = "lpad((r.start_minute/60)::text,2,'0')||':'||lpad((r.start_minute%60)::text,2,'0') AS start_time,lpad((r.end_minute/60)::text,2,'0')||':'||lpad((r.end_minute%60)::text,2,'0') AS end_time"
-const classSelect = "r.id,r.session_id,r.class_id,r.section_id,r.subject_id,r.teacher_id,r.day_of_week,r.room,c.name AS class_name,sec.name AS section_name,sub.name_en AS subject_name,sub.name_bn AS subject_name_bn,e.name_en AS teacher_name," + clockSQL
+const classSelect = "r.id,r.session_id,r.class_id,r.section_id,r.subject_id,r.teacher_id,r.day_of_week,r.room,c.name AS class_name,sec.name AS section_name,sub.name_en AS subject_name,sub.name_bn AS subject_name_bn,e.name_en AS teacher_name,COALESCE(ph.version,'') AS teacher_photo_version," + clockSQL
 
 func (r *GormRepository) classByID(tx *gorm.DB, id string) (ClassSlot, error) {
 	var out ClassSlot
-	err := tx.Table("class_routines AS r").Joins("JOIN academic_classes c ON c.id=r.class_id").Joins("JOIN academic_sections sec ON sec.id=r.section_id").Joins("JOIN academic_subjects sub ON sub.id=r.subject_id").Joins("JOIN employees e ON e.id=r.teacher_id").Select(classSelect).Where("r.id=?", id).Take(&out).Error
+	err := tx.Table("class_routines AS r").Joins("JOIN academic_classes c ON c.id=r.class_id").Joins("JOIN academic_sections sec ON sec.id=r.section_id").Joins("JOIN academic_subjects sub ON sub.id=r.subject_id").Joins("JOIN employees e ON e.id=r.teacher_id").Joins("LEFT JOIN employee_photos ph ON ph.employee_id=r.teacher_id").Select(classSelect).Where("r.id=?", id).Take(&out).Error
 	return out, missing(err)
 }
 func (r *GormRepository) SaveClass(ctx context.Context, actor, id string, in ClassInput, start, end int) (ClassSlot, error) {
@@ -112,7 +112,7 @@ func (r *GormRepository) ListClasses(ctx context.Context, q Query, scope, actor,
 			return Page[ClassSlot]{}, err
 		}
 	}
-	base := db.Table("class_routines AS r").Joins("JOIN academic_classes c ON c.id=r.class_id").Joins("JOIN academic_sections sec ON sec.id=r.section_id").Joins("JOIN academic_subjects sub ON sub.id=r.subject_id").Joins("JOIN employees e ON e.id=r.teacher_id")
+	base := db.Table("class_routines AS r").Joins("JOIN academic_classes c ON c.id=r.class_id").Joins("JOIN academic_sections sec ON sec.id=r.section_id").Joins("JOIN academic_subjects sub ON sub.id=r.subject_id").Joins("JOIN employees e ON e.id=r.teacher_id").Joins("LEFT JOIN employee_photos ph ON ph.employee_id=r.teacher_id")
 	switch scope {
 	case "teacher":
 		base = base.Where("e.user_id=?", actor)

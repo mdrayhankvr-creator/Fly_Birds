@@ -226,6 +226,7 @@ func NewRouterWithDocuments(service *auth.Service, secureCookies bool, grants *r
 	management.PATCH("/staff/me/profile", RequirePermission(service, "staff:read_self"), moduleGuard("staff"), staffHandler.saveOwnProfile)
 	management.PUT("/staff/me/photo", RequirePermission(service, "staff:read_self"), moduleGuard("staff"), staffHandler.savePhoto)
 	management.DELETE("/staff/me/photo", RequirePermission(service, "staff:read_self"), moduleGuard("staff"), staffHandler.deletePhoto)
+	registerStaffPhotos(management, service, moduleGuard("staff"), staffHandler)
 	management.GET("/staff/profiles/:id", RequirePermission(service, "staff:profiles_read"), moduleGuard("staff"), staffHandler.profile)
 	management.GET("/staff/profiles/:id/photo", RequirePermission(service, "staff:profiles_read"), moduleGuard("staff"), staffHandler.photo)
 	management.POST("/staff/profiles/:id/nid-reveal", RequirePermission(service, "staff:profiles_read"), moduleGuard("staff"), staffHandler.revealNID)

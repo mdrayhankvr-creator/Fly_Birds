@@ -156,6 +156,7 @@ func run(logger *slog.Logger) error {
 		}
 		sessionService = academicsessions.NewService(academicsessions.NewRepository(db))
 		staffService = staff.NewService(staff.NewRepository(db))
+		staffService.Photos = staff.NewPhotoReviews(db)
 		attendanceService = attendance.NewService(attendance.NewRepository(db))
 		studentAttendanceService = attendance.NewStudentService(attendance.NewStudentRepository(db))
 		routineService = routine.NewService(routine.NewRepository(db))
