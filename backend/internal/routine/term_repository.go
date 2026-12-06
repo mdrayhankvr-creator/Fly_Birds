@@ -288,10 +288,45 @@ func (r *GormTermRepository) load(tx *gorm.DB, id string) (Version, *planner.Pla
 		N                    int
 	}
 	takers := []takerRow{}
-	if err := tx.Raw(`SELECT s.section_id, p.subject_id, count(*) AS n
- FROM students s JOIN (SELECT DISTINCT class_id, subject_id FROM routine_papers WHERE version_id = ?) p ON p.class_id = s.class_id
- WHERE s.session_id = ? AND s.status = 'active' AND student_takes_subject(s.id, s.session_id, s.class_id, p.subject_id)
- GROUP BY s.section_id, p.subject_id`, id, row.SessionID).Scan(&takers).Error; err != nil {
+	// student_takes_subject answers for one student and one subject, and a
+	// whole school asks it thousands of times: on a five class school that
+	// is twenty seconds, and every change to a routine loads this view
+	// again. Most of the answers do not depend on the student at all, so
+	// they are counted set-based and the function is left to decide only
+	// what a student really chooses.
+	if err := tx.Raw(`WITH pap AS (SELECT DISTINCT class_id, subject_id FROM routine_papers WHERE version_id = ?),
+ -- A required subject that no group restricts and that is not one of the
+ -- religion subjects a student picks between: every pupil of the class sits
+ -- it, whoever they are.
+ plain AS (SELECT pap.class_id, pap.subject_id FROM pap
+   JOIN academic_class_subjects acs ON acs.class_id = pap.class_id AND acs.subject_id = pap.subject_id AND acs.is_required
+   JOIN academic_classes c ON c.id = pap.class_id
+   WHERE NOT EXISTS (SELECT 1 FROM class_religion_subjects cr WHERE cr.class_id = pap.class_id AND cr.subject_id = pap.subject_id)
+     AND (NOT c.uses_groups OR NOT EXISTS (SELECT 1 FROM class_group_subjects gs WHERE gs.class_id = pap.class_id AND gs.subject_id = pap.subject_id))),
+ -- A required subject of a streaming class that belongs to a group: the
+ -- pupil's own group decides, which is a join rather than a test.
+ streamed AS (SELECT pap.class_id, pap.subject_id FROM pap
+   JOIN academic_class_subjects acs ON acs.class_id = pap.class_id AND acs.subject_id = pap.subject_id AND acs.is_required
+   JOIN academic_classes c ON c.id = pap.class_id AND c.uses_groups
+   WHERE NOT EXISTS (SELECT 1 FROM class_religion_subjects cr WHERE cr.class_id = pap.class_id AND cr.subject_id = pap.subject_id)
+     AND EXISTS (SELECT 1 FROM class_group_subjects gs WHERE gs.class_id = pap.class_id AND gs.subject_id = pap.subject_id)),
+ -- Religion, the fourth subject, an optional subject: what is left is what
+ -- a pupil chooses, and only that is asked one pupil at a time.
+ chosen AS (SELECT class_id, subject_id FROM pap
+   EXCEPT SELECT class_id, subject_id FROM plain
+   EXCEPT SELECT class_id, subject_id FROM streamed),
+ roll AS (SELECT id, section_id, class_id, session_id FROM students WHERE session_id = ? AND status = 'active')
+ SELECT section_id, subject_id, count(*) AS n FROM (
+   SELECT r.section_id, plain.subject_id FROM roll r JOIN plain ON plain.class_id = r.class_id
+   UNION ALL
+   SELECT r.section_id, gs.subject_id FROM roll r
+     JOIN student_group_choices gc ON gc.student_id = r.id AND gc.session_id = r.session_id
+     JOIN class_group_subjects gs ON gs.group_id = gc.group_id AND gs.class_id = r.class_id
+     JOIN streamed ON streamed.class_id = r.class_id AND streamed.subject_id = gs.subject_id
+   UNION ALL
+   SELECT r.section_id, chosen.subject_id FROM roll r JOIN chosen ON chosen.class_id = r.class_id
+     WHERE student_takes_subject(r.id, r.session_id, r.class_id, chosen.subject_id)
+ ) x GROUP BY section_id, subject_id`, id, row.SessionID).Scan(&takers).Error; err != nil {
 		return v, nil, err
 	}
 	for _, t := range takers {
