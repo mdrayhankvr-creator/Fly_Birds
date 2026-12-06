@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { ApiError } from '../api/client'
 import { approvePhoto, getPhotoReviews, getReviewImage, rejectPhoto, type PhotoReview } from '../api/studentPhotos'
 import { Icon } from '../components/icons'
-import { EmptyState, Notice, PageHeader, Skeleton, ui } from './attendanceUi'
+import { CardTitle, EmptyState, Notice, PageHeader, Skeleton, ui } from './attendanceUi'
 import { usePeopleApi } from './peopleShared'
+import { StaffPhotoReviews } from './StaffPhotoReviews'
 
 // Student photos waiting for review: the class teacher sees their own
 // sections, the administrator every section. Approving puts the photo into
@@ -86,12 +87,16 @@ export function PhotoReviewsPage() {
     await cache.invalidateQueries({ queryKey: ['avatar'] })
   }
   return <div className="space-y-5">
-    <PageHeader eyebrow={t('m12Group_people')} title={t('uxReviewTitle')} description={t('uxReviewIntro')} icon="camera" />
+    <PageHeader eyebrow={t('m12Group_people')} title={t('stReviewPageTitle')} description={t('stReviewPageIntro')} icon="camera" />
     {message && <Notice tone="success">{message}</Notice>}
-    <section className={`${ui.card} p-4 sm:p-6`} aria-label={t('uxReviewTitle')}>
-      {reviews.isPending ? <Skeleton rows={3} /> : reviews.isError ? <Notice tone="error">{t('uxReviewLoadError')}</Notice>
-        : reviews.data.items.length === 0 ? <EmptyState icon="camera" title={t('uxReviewNone')}>{t('uxReviewNoneHelp')}</EmptyState>
-        : <ul className="space-y-3">{reviews.data.items.map(item => <ReviewRow key={item.student_id} item={item} onDone={done} />)}</ul>}
+    <section className={`${ui.card} p-4 sm:p-6`} aria-labelledby="student-photo-reviews">
+      <CardTitle id="student-photo-reviews" icon="camera">{t('uxReviewTitle')}</CardTitle>
+      <div className="mt-4">
+        {reviews.isPending ? <Skeleton rows={3} /> : reviews.isError ? <Notice tone="error">{t('uxReviewLoadError')}</Notice>
+          : reviews.data.items.length === 0 ? <EmptyState icon="camera" title={t('uxReviewNone')}>{t('uxReviewNoneHelp')}</EmptyState>
+          : <ul className="space-y-3">{reviews.data.items.map(item => <ReviewRow key={item.student_id} item={item} onDone={done} />)}</ul>}
+      </div>
     </section>
+    <StaffPhotoReviews />
   </div>
 }

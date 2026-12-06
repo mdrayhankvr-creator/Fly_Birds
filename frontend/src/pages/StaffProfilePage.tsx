@@ -4,10 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { ApiError, getSalaryRecords } from '../api/client'
-import { deleteStaffPhoto, getStaffProfile, removeStaffNID, revealStaffNID, saveOwnStaffProfile, saveStaffOfficial, saveStaffPhoto, type Audience, type StaffProfile, type StaffVisibility } from '../api/staffProfile'
+import { deleteStaffPhoto, getOwnStaffPhotoWaiting, getStaffProfile, removeStaffNID, revealStaffNID, saveOwnStaffProfile, saveStaffOfficial, saveStaffPhoto, type Audience, type StaffProfile, type StaffVisibility } from '../api/staffProfile'
 import { usePersonPhoto } from '../components/PersonAvatar'
 import { confirmAction } from '../components/ConfirmDialog'
 import { Icon } from '../components/icons'
+import { PhotoCropper } from '../components/PhotoCropper'
 import { usePeopleApi } from './peopleShared'
 import { SignatureCard } from './SignatureCard'
 import { StaffAccountLinkCard } from './StaffAccountLinkCard'
@@ -32,14 +33,35 @@ export function StaffProfilePage() {
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState('overview')
+  // The photo the employee has chosen but not yet cropped and sent.
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
   const profile = useQuery({ queryKey: ['staff-profile', id], queryFn: () => authorized(token => getStaffProfile(token, id)), retry: false, refetchInterval: id === 'me' ? 20000 : false })
   const p = profile.data
   const photoUrl = usePersonPhoto('staff', p?.id, p?.photo_version)
   const salaries = useQuery({ queryKey: ['staff-profile', 'salaries', p?.id], enabled: !!p?.can_see_salary, queryFn: () => authorized(token => getSalaryRecords(token, p!.id, new URLSearchParams({ page: '1', page_size: '3' }))), retry: false })
+  // A photo of their own that is waiting, or was turned down: only the
+  // employee sees it, and only until it is in use.
+  const ownWaiting = !!p?.self && (p?.photo_status === 'pending' || p?.photo_status === 'rejected')
+  const waitingImage = useQuery({ queryKey: ['staff-profile', 'waiting-photo', p?.id, p?.photo_status], enabled: ownWaiting, queryFn: () => authorized(token => getOwnStaffPhotoWaiting(token)), retry: false })
+  const [waitingUrl, setWaitingUrl] = useState('')
+  useEffect(() => {
+    if (!waitingImage.data) { setWaitingUrl(''); return }
+    const url = URL.createObjectURL(waitingImage.data); setWaitingUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [waitingImage.data])
 
   async function run(task: () => Promise<StaffProfile | unknown>, done: string) {
     setBusy(true); setMessage(null)
-    try { await task(); await cache.invalidateQueries({ queryKey: ['staff-profile'] }); await cache.invalidateQueries({ queryKey: ['staff', 'employees'] }); await cache.invalidateQueries({ queryKey: ['avatar'] }); setMessage({ tone: 'success', text: done }) }
+    try {
+      await task()
+      // A new photo must show at once wherever this person appears: the
+      // header and greeting, the staff list, and the routine and class
+      // teacher cards. Each cached copy is asked for again, and the photo's
+      // version in the address means the browser cannot answer from its own
+      // cache with the old one.
+      for (const queryKey of [['staff-profile'], ['staff', 'employees'], ['avatar'], ['routine'], ['ms', 'class-teachers']]) await cache.invalidateQueries({ queryKey })
+      setMessage({ tone: 'success', text: done })
+    }
     catch (cause) { setMessage({ tone: 'error', text: t(cause instanceof ApiError && cause.status === 400 ? 'c4ProfileInvalid' : cause instanceof ApiError && cause.status === 403 ? 'permissionDenied' : 'c4ProfileFailed') }) }
     finally { setBusy(false) }
   }
@@ -77,8 +99,20 @@ export function StaffProfilePage() {
             <Fact label={t('prDepartment')}>{p.kind === 'teacher' ? t('c4KindTeacher') : t('c4KindStaff')}</Fact>
             {p.employee_code && <Fact label={t('prEmployeeId')}>{p.employee_code}</Fact>}</dl>
         </div>
-        {canPhoto && <PhotoActions hasPhoto={!!p.photo_version} busy={busy} onUpload={file => void run(() => authorized(token => saveStaffPhoto(token, file, editPhotoFor)), t('c4PhotoSaved'))} onRemove={() => void run(() => authorized(token => deleteStaffPhoto(token, editPhotoFor)), t('c4PhotoRemoved'))} />}
+        {canPhoto && <PhotoActions hasPhoto={!!p.photo_version} busy={busy} onChoose={file => { setMessage(null); setPhotoFile(file) }} onRemove={() => void run(() => authorized(token => deleteStaffPhoto(token, editPhotoFor)), t('c4PhotoRemoved'))} />}
       </div>
+      {canPhoto && <div className="mt-4 space-y-3" data-staff-photo>
+        {p.self && p.photo_status === 'pending' && <div className="flex flex-wrap items-center gap-3" data-photo-pending><StatusBadge tone="leave">{t('stPhotoPending')}</StatusBadge><span className="text-sm text-slate-700">{t('stPhotoPendingHelp')}</span></div>}
+        {p.self && p.photo_status === 'rejected' && <div role="status" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-950" data-photo-rejected>
+          <p className="font-bold">{t('stPhotoRejected')}</p>
+          <p className="mt-1"><span className="font-semibold">{t('uxPhotoReason')}:</span> <span style={{ overflowWrap: 'anywhere' }}>{p.photo_reason}</span></p>
+          <p className="mt-1">{t('uxPhotoTryAgain')}</p>
+        </div>}
+        {waitingUrl && <figure className="m-0 flex items-center gap-3"><img src={waitingUrl} alt={t('uxPhotoYourUpload')} className="h-24 w-24 rounded-xl object-cover ring-1 ring-slate-200" /><figcaption className="text-xs text-slate-600">{t('uxPhotoYourUpload')}</figcaption></figure>}
+        {photoFile ? <div className={`${ui.card} p-4`}>
+          <PhotoCropper file={photoFile} busy={busy} submitLabel={t(p.self && p.photo_needs_approval ? 'uxPhotoSubmit' : 'stPhotoSave')} onCancel={() => setPhotoFile(null)} onDone={blob => { setPhotoFile(null); void run(() => authorized(token => saveStaffPhoto(token, blob, editPhotoFor)), t(p.self && p.photo_needs_approval ? 'stPhotoSent' : 'c4PhotoSaved')) }} />
+        </div> : p.self && p.photo_needs_approval && p.photo_status !== 'pending' && <p className="text-xs text-slate-600">{t('stPhotoApprovalNote')}</p>}
+      </div>}
       </div>
     </section>
 
@@ -146,11 +180,13 @@ export function StaffProfilePage() {
   </div>
 }
 
-function PhotoActions({ hasPhoto, busy, onUpload, onRemove }: { hasPhoto: boolean; busy: boolean; onUpload: (file: File) => void; onRemove: () => void }) {
+// The photo is chosen here and framed in the cropper, the same way a student
+// frames theirs, so a face is not left to a blind centre crop.
+function PhotoActions({ hasPhoto, busy, onChoose, onRemove }: { hasPhoto: boolean; busy: boolean; onChoose: (file: File) => void; onRemove: () => void }) {
   const { t } = useTranslation()
   return <div className="flex flex-wrap gap-2 sm:flex-col sm:items-stretch">
-    <label className={`${ui.secondary} ${busy ? 'pointer-events-none opacity-50' : ''}`}><Icon name="camera" className="h-4 w-4" />{t(hasPhoto ? 'c4ChangePhoto' : 'c4AddPhoto')}
-      <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onUpload(f) }} /></label>
+    <label className={`${ui.secondary} cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}><Icon name="camera" className="h-4 w-4" />{t(hasPhoto ? 'c4ChangePhoto' : 'c4AddPhoto')}
+      <input type="file" accept="image/jpeg,image/png" className="sr-only" data-staff-photo-input disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onChoose(f) }} /></label>
     {hasPhoto && <button type="button" className={ui.quiet} disabled={busy} onClick={onRemove}>{t('c4RemovePhoto')}</button>}
   </div>
 }

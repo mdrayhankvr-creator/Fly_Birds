@@ -34,7 +34,7 @@ export async function cropToBlob(bitmap: ImageBitmap, box: Box, size = OUTPUT): 
   return blob
 }
 
-export function PhotoCropper({ file, busy, onCancel, onDone }: { file: File; busy: boolean; onCancel: () => void; onDone: (image: Blob) => void }) {
+export function PhotoCropper({ file, busy, onCancel, onDone, submitLabel }: { file: File; busy: boolean; onCancel: () => void; onDone: (image: Blob) => void; submitLabel?: string }) {
   const { t } = useTranslation()
   const canvas = useRef<HTMLCanvasElement>(null)
   const [bitmap, setBitmap] = useState<ImageBitmap | null>(null)
@@ -99,7 +99,7 @@ export function PhotoCropper({ file, busy, onCancel, onDone }: { file: File; bus
     <div className="min-w-0 space-y-3">
       <PhotoGuidance />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void cropToBlob(b, box).then(onDone)} data-photo-submit>{t('uxPhotoSubmit')}</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void cropToBlob(b, box).then(onDone)} data-photo-submit>{submitLabel || t('uxPhotoSubmit')}</button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>{t('cancel')}</button>
       </div>
     </div>
