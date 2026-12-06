@@ -126,7 +126,10 @@ each stream, so the frequency still applies to all of them.
   default; with `-Execute` it takes the ordinary fbshow backup first, verifies
   the dump and the uploads archive, shows the counts, asks for `YES`, runs,
   then copies the credentials file out of the container and removes it from
-  inside. `deploy/install-fbshow-populate-showcase.ps1` installs it beside
+  inside. `deploy/fbshow-read-showcase-logins.ps1` prints the slips back from that
+  file: it copies it into the container, reads it with the passphrase, and
+  removes it again, so the passwords never rest inside the container.
+  `deploy/install-fbshow-populate-showcase.ps1` installs both beside
   `fbshow/common.ps1` and adds `credentials/` to that folder's `.gitignore`.
 
 ## Tests

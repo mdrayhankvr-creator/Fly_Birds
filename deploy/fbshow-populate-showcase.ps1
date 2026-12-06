@@ -25,6 +25,7 @@ if ($StudentsPerSection -lt 25 -or $StudentsPerSection -gt 30) {
 $dc = Compose
 
 Step 'Read-only plan: what the school has, and what a run would add'
+Write-Host 'A whole school year goes through the ordinary services one row at a time: this takes several minutes and prints nothing until it is done.'
 docker @dc exec -T backend /app/populate-showcase -students-per-section $StudentsPerSection
 Check 'showcase plan'
 if (-not $Execute) {
@@ -77,5 +78,5 @@ Check 'remove the credentials file from the container'
 
 Wait-Ready
 Write-Host "Showcase populated. Logins: $outside" -ForegroundColor Green
-Write-Host "Read the slips with: docker compose exec backend /app/populate-showcase -read /app/backups/<file>" -ForegroundColor Green
+Write-Host 'Read the slips back with .ead-showcase-logins.ps1 (it copies the file in, prints them, and removes it again).' -ForegroundColor Green
 Write-Host "Keep that file out of the repository and out of any backup you share." -ForegroundColor Yellow
