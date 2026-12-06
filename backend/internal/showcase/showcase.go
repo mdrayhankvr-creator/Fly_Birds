@@ -125,7 +125,10 @@ type RoutineReport struct {
 // Counted returns the created counts in a stable order.
 func (r Report) Counted() [][2]any {
 	keys := make([]string, 0, len(r.Created))
-	for k := range r.Created {
+	for k, n := range r.Created {
+		if n == 0 {
+			continue // a service that was asked and had nothing to add
+		}
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -311,6 +314,13 @@ ORDER BY created_at, id LIMIT 1`); err != nil {
 
 	if err := r.build(); err != nil {
 		return r.report, err
+	}
+	// A service that was asked and had nothing to add leaves its kind at
+	// zero. A report should say what the run created, so those go.
+	for kind, n := range r.report.Created {
+		if n == 0 {
+			delete(r.report.Created, kind)
+		}
 	}
 	after, err := inspect(tx)
 	if err != nil {
