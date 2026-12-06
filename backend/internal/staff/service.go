@@ -125,7 +125,13 @@ type Repository interface {
 	ListSalaries(context.Context, string, Query) (Page[Salary], error)
 	AddSalary(context.Context, string, Salary) (Salary, error)
 }
-type Service struct{ repo Repository }
+
+// Photos holds the staff photos waiting for approval. It is nil when the
+// service runs without a database, and then no photo ever waits.
+type Service struct {
+	repo   Repository
+	Photos *PhotoReviews
+}
 
 func NewService(repo Repository) *Service { return &Service{repo: repo} }
 func validText(s string, max int, required bool) bool {

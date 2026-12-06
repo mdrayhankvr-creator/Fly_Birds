@@ -174,6 +174,10 @@ export function SchoolSettingsPage({ permissions }: { permissions: string[] }) {
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--brand-primary)]" checked={draft.student_photo_uploads ?? true} disabled={!canEditSettings} onChange={e => setField('student_photo_uploads', e.target.checked)} data-photo-setting />
             <span><span className="font-semibold">{t('uxPhotoSetting')}</span><span className="mt-0.5 block text-slate-600">{t('uxPhotoSettingHint')}</span></span>
           </label>
+          <label className="mt-4 flex items-start gap-3 text-sm text-slate-800">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--brand-primary)]" checked={draft.staff_photo_approval ?? false} disabled={!canEditSettings} onChange={e => setField('staff_photo_approval', e.target.checked)} data-staff-photo-setting />
+            <span><span className="font-semibold">{t('stSettingApproval')}</span><span className="mt-0.5 block text-slate-600">{t('stSettingApprovalHelp')}</span></span>
+          </label>
         </fieldset>
         <fieldset className="mt-6 rounded-xl border border-slate-200 p-4 sm:p-5" aria-describedby="transcript-hint">
           <legend className="px-1 text-base font-semibold text-slate-900">{t('transcriptSettingsTitle')}</legend>
