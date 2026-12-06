@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { getAcademicSessions, getEmployees } from '../api/client'
 import { assignClassTeacher, getClassTeachers } from '../api/marksheetAdmit'
+import { PersonAvatar } from '../components/PersonAvatar'
 import { CardTitle, Notice, Skeleton, ui } from './attendanceUi'
 import { usePeopleApi } from './peopleShared'
 
@@ -42,9 +43,12 @@ export function ClassTeachersCard({ canManage }: { canManage: boolean }) {
     {message && <div className="mt-3"><Notice tone={message.tone}>{message.text}</Notice></div>}
     {rows.isPending ? <div className="mt-4"><Skeleton rows={3} /></div> : rows.isError ? <div className="mt-4"><Notice tone="error">{t('msLoadError')}</Notice></div> :
       <ul className="mt-4 divide-y divide-slate-100">{rows.data.map(r => <li key={r.section_id} className="grid grid-cols-1 gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] sm:items-center">
-        <div className="min-w-0">
-          <p className="font-semibold text-slate-900">{r.class_name} · {r.section_name}</p>
-          {r.employee_id && <p className="text-xs text-slate-600">{r.has_signature ? t('msSignatureReady') : t('msSignatureMissing')}</p>}
+        <div className="flex min-w-0 items-center gap-3">
+          {r.employee_id && <PersonAvatar name={bn && r.teacher_name_bn ? r.teacher_name_bn : r.teacher_name} kind="staff" id={r.employee_id} version={r.photo_version} className="h-9 w-9 rounded-full text-xs" />}
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-900">{r.class_name} · {r.section_name}</p>
+            {r.employee_id && <p className="text-xs text-slate-600">{bn && r.teacher_name_bn ? r.teacher_name_bn : r.teacher_name} · {r.has_signature ? t('msSignatureReady') : t('msSignatureMissing')}</p>}
+          </div>
         </div>
         {canManage ? <select aria-label={t('msTeacherFor', { section: `${r.class_name} ${r.section_name}` })} className={ui.field} disabled={busy === r.section_id}
           value={r.employee_id ?? ''} onChange={e => void assign(r.section_id, e.target.value)}>
