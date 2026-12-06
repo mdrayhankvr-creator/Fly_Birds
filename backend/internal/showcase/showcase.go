@@ -53,7 +53,9 @@ type Options struct {
 	DryRun bool
 	// Confirmed must be true for a run that keeps its work.
 	Confirmed bool
-	// StudentsPerSection is the target roster size (25 to 30).
+	// StudentsPerSection is the target roster size: 1 to 60 here, because a
+	// test fills a school faster with eight pupils a section; the command
+	// itself only offers 25 to 30.
 	StudentsPerSection int
 }
 
