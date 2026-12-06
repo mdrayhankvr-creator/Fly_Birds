@@ -9,16 +9,24 @@ $body = [System.IO.File]::ReadAllText($common)
 if (-not $body.Contains('quick-login-off.override.yaml')) {
   throw 'Install the clean-slate wrapper first: quick-login must be disabled in common.ps1'
 }
-$from = Join-Path $PSScriptRoot 'fbshow-populate-showcase.ps1'
-$to = Join-Path $Target 'populate-showcase.ps1'
-if (Test-Path -LiteralPath $to) {
-  Copy-Item -LiteralPath $to -Destination "$to.$(Get-Date -Format 'yyyyMMdd-HHmmss').bak"
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$scripts = @{
+  'fbshow-populate-showcase.ps1'    = 'populate-showcase.ps1'
+  'fbshow-read-showcase-logins.ps1' = 'read-showcase-logins.ps1'
 }
-Copy-Item -LiteralPath $from -Destination $to -Force
+foreach ($pair in $scripts.GetEnumerator()) {
+  $from = Join-Path $PSScriptRoot $pair.Key
+  if (-not (Test-Path -LiteralPath $from)) { throw "Missing $from" }
+  $to = Join-Path $Target $pair.Value
+  if (Test-Path -LiteralPath $to) {
+    Copy-Item -LiteralPath $to -Destination "$to.$stamp.bak"
+  }
+  Copy-Item -LiteralPath $from -Destination $to -Force
+}
 $ignore = Join-Path $Target '.gitignore'
 if (-not (Test-Path -LiteralPath $ignore)) {
   Set-Content -LiteralPath $ignore -Encoding ascii -Value @('credentials/')
 } elseif (-not ((Get-Content -LiteralPath $ignore) -contains 'credentials/')) {
   Add-Content -LiteralPath $ignore -Encoding ascii -Value 'credentials/'
 }
-Write-Host 'Installed populate-showcase.ps1. Run it with no arguments first: that is a read-only plan.'
+Write-Host 'Installed populate-showcase.ps1 and read-showcase-logins.ps1. Run it with no arguments first: that is a read-only plan.'
