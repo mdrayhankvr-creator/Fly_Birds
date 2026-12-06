@@ -145,11 +145,11 @@ WHERE s.name = '2026' AND c.name = 'SIX-06'`)
 	clashes := []clash{}
 	if err := db.Raw(`WITH lessons AS (
   SELECT teacher_id::text AS teacher, section_id::text AS section, lower(btrim(room)) AS room,
-         day_of_week, start_time::text AS starts
-  FROM class_routines WHERE is_current
+         day_of_week, start_minute AS starts
+  FROM class_routines
   UNION ALL
   SELECT l.teacher_id::text, m.section_id::text, lower(btrim(l.room)),
-         l.day_of_week, to_char((l.start_minute/60)*interval '1 hour' + (l.start_minute%60)*interval '1 minute','HH24:MI:SS')
+         l.day_of_week, l.start_minute
   FROM class_cohort_lessons l JOIN class_cohort_members m ON m.lesson_id = l.id
   WHERE l.is_current
 )
@@ -166,7 +166,7 @@ SELECT 'room', count(*) FROM (
 	// once.
 	var doubled int64
 	if err := db.Raw(`SELECT count(*) FROM (
-  SELECT section_id, day_of_week, start_time FROM class_routines WHERE is_current
+  SELECT section_id, day_of_week, start_minute FROM class_routines
   GROUP BY 1,2,3 HAVING count(*) > 1) x`).Row().Scan(&doubled); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ SELECT 'room', count(*) FROM (
 	}
 	var withoutRoutine int64
 	if err := db.Raw(`SELECT count(*) FROM academic_sections s
-WHERE s.is_active AND NOT EXISTS (SELECT 1 FROM class_routines r WHERE r.section_id = s.id AND r.is_current)`).Row().Scan(&withoutRoutine); err != nil {
+WHERE s.is_active AND NOT EXISTS (SELECT 1 FROM class_routines r WHERE r.section_id = s.id)`).Row().Scan(&withoutRoutine); err != nil {
 		t.Fatal(err)
 	}
 	if withoutRoutine != 0 {
