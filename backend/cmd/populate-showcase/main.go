@@ -237,6 +237,10 @@ func print(w io.Writer, r showcase.Report, credentials string) {
 		fmt.Fprintln(w, "\nNothing was written: this was a plan. Add -confirm and -credentials <file> to make the changes.")
 		return
 	}
+	if len(r.Credentials) == 0 {
+		fmt.Fprintln(w, "\nNo login was created, so no credentials file was written: every account this needs already exists.")
+		return
+	}
 	fmt.Fprintf(w, "\n%d logins were created; their one-time passwords are in %s and nowhere else.\n", len(r.Credentials), credentials)
 	fmt.Fprintln(w, "Read them with: populate-showcase -read", credentials)
 }

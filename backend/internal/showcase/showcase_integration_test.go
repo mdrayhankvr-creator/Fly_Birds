@@ -85,7 +85,7 @@ WHERE s.name = '2026' AND c.name = 'SIX-06'`)
 	db.Raw("SELECT id::text FROM academic_sections WHERE code = 'SIX-A'").Scan(&ownSection)
 
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
-	if _, err := Run(ctx, db, Options{Now: now}); err != nil {
+	if _, err := Run(ctx, db, Options{Now: now, DryRun: true}); err != nil {
 		t.Fatalf("plan: %v", err) // a dry run must work on this school
 	}
 	var kept int64
