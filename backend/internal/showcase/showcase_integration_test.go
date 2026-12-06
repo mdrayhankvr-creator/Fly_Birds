@@ -84,20 +84,29 @@ WHERE s.name = '2026' AND c.name = 'SIX-06'`)
 	db.Raw("SELECT id::text FROM academic_subjects WHERE code = '101'").Scan(&ownBangla)
 	db.Raw("SELECT id::text FROM academic_sections WHERE code = 'SIX-A'").Scan(&ownSection)
 
+	// Rosters are kept small on purpose: the run's cost is a whole year of
+	// rows per pupil, and CI gives one package ten minutes. Five pupils a
+	// section is the smallest roster that still holds a pupil of each
+	// religion (religionOf), so every cohort lesson has somebody in it.
+	const planRoster, runRoster = 5, 6
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
-	if _, err := Run(ctx, db, Options{Now: now, DryRun: true}); err != nil {
+	started := time.Now()
+	if _, err := Run(ctx, db, Options{Now: now, DryRun: true, StudentsPerSection: planRoster}); err != nil {
 		t.Fatalf("plan: %v", err) // a dry run must work on this school
 	}
+	t.Logf("the plan took %s", time.Since(started).Round(time.Second))
 	var kept int64
 	db.Raw("SELECT count(*) FROM students").Row().Scan(&kept)
 	if kept != 0 {
 		t.Fatalf("the dry run kept %d pupils", kept)
 	}
 
-	first, err := Run(ctx, db, Options{Now: now, Confirmed: true, StudentsPerSection: 8})
+	started = time.Now()
+	first, err := Run(ctx, db, Options{Now: now, Confirmed: true, StudentsPerSection: runRoster})
 	if err != nil {
 		t.Fatalf("first run: %v", err)
 	}
+	t.Logf("the first real run took %s", time.Since(started).Round(time.Second))
 	if first.Routine.Issues != 0 {
 		t.Errorf("the class planner reported %d issues", first.Routine.Issues)
 	}
@@ -208,10 +217,12 @@ WHERE s.is_active AND NOT EXISTS (SELECT 1 FROM class_routines r WHERE r.section
 		return out
 	}
 	before := counts()
-	second, err := Run(ctx, db, Options{Now: now, Confirmed: true, StudentsPerSection: 8})
+	started = time.Now()
+	second, err := Run(ctx, db, Options{Now: now, Confirmed: true, StudentsPerSection: runRoster})
 	if err != nil {
 		t.Fatalf("second run: %v", err)
 	}
+	t.Logf("the second run took %s", time.Since(started).Round(time.Second))
 	if len(second.Created) != 0 {
 		t.Errorf("the second run created %v", second.Created)
 	}
