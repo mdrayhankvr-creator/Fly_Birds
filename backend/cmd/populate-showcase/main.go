@@ -83,7 +83,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	// A whole school year is a lot of rows, and every one of them goes
+	// through the ordinary services: on a laptop a run takes tens of
+	// minutes. It is one transaction, so a timeout costs nothing but time.
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Minute)
 	defer cancel()
 	db, err := database.Open(ctx, dsn)
 	if err != nil {
