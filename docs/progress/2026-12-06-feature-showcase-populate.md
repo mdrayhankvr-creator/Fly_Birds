@@ -86,6 +86,17 @@ Session 2026, Sunday to Thursday, Friday and Saturday off.
   published, with admit cards withheld while fees are owed and two released
   by hand.
 
+## The school day, and one deviation
+
+Sunday to Thursday, seven periods of forty minutes from 08:00, with the
+break after the fourth period. The break is **forty-five minutes, not
+thirty**, so the day ends at 13:25 rather than 13:30: `ClassPlannerService`
+hard-wires `LunchMinutes = 45` (`internal/routine/class_planner.go`) and the
+planner screen sends the same figure, so a thirty-minute tiffin would mean
+changing shared, validated code that every school's routine already goes
+through. The showcase keeps the planner's day and the five periods a day
+ceiling per teacher.
+
 ## The planner fix this needed
 
 `ClassPlannerService.Preview` exempted religion and fourth-subject lessons
