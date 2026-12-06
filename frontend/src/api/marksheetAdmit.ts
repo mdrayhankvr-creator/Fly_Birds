@@ -7,7 +7,7 @@ const id = (value: string) => encodeURIComponent(value)
 
 export type SectionTeacher = {
   section_id: string; section_name: string; class_id: string; class_name: string; session_id: string
-  employee_id: string | null; teacher_name: string; teacher_name_bn: string; has_signature: boolean
+  employee_id: string | null; teacher_name: string; teacher_name_bn: string; has_signature: boolean; photo_version: string
 }
 export type CommentPreset = { id: string; text_en: string; text_bn: string; display_order: number; is_active: boolean }
 export type PresetInput = { text_en: string; text_bn: string; display_order: number; is_active: boolean }

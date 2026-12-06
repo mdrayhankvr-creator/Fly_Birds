@@ -250,6 +250,7 @@ export type SchoolSettings = SchoolBranding & SchoolDetails & {
   weekly_off_days: number[]
   // Students may upload their own photo for approval (on by default).
   student_photo_uploads: boolean
+  staff_photo_approval: boolean
   // Transcript v3 decorations (both default on).
   transcript_border: boolean; transcript_watermark: boolean
 }
@@ -491,7 +492,7 @@ export const decideLeave = (token: string, id: string, status: 'approved' | 'rej
 export const getSalaryRecords = (token: string, id: string, params: URLSearchParams) => bearerRequest<Page<SalaryRecord>>(`/staff/employees/${encodeURIComponent(id)}/salaries?${params}`, token)
 export const addSalaryRecord = (token: string, id: string, input: SalaryInput) => bearerRequest<SalaryRecord>(`/staff/employees/${encodeURIComponent(id)}/salaries`, token, json('POST', input))
 
-export type ClassRoutineSlot = { id: string; session_id: string; class_id: string; section_id: string; subject_id: string; teacher_id: string; day_of_week: number; start_time: string; end_time: string; room: string; class_name: string; section_name: string; subject_name: string; subject_name_bn: string; teacher_name: string }
+export type ClassRoutineSlot = { id: string; session_id: string; class_id: string; section_id: string; subject_id: string; teacher_id: string; day_of_week: number; start_time: string; end_time: string; room: string; class_name: string; section_name: string; subject_name: string; subject_name_bn: string; teacher_name: string; teacher_photo_version: string }
 export type ClassRoutineInput = Pick<ClassRoutineSlot, 'session_id' | 'class_id' | 'section_id' | 'subject_id' | 'teacher_id' | 'day_of_week' | 'start_time' | 'end_time' | 'room'>
 export type ExamRoutineSlot = { id: string; routine_id: string; subject_id: string; subject_name: string; subject_name_bn: string; exam_date: string; start_time: string; end_time: string; room: string }
 export type ExamRoutineSlotInput = Pick<ExamRoutineSlot, 'subject_id' | 'exam_date' | 'start_time' | 'end_time' | 'room'>
